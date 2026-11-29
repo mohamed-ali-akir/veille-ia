@@ -33,8 +33,9 @@ jobs:
     outputs:
       change: ${{ steps.sauvegarde.outputs.change }}
     steps:
+      # Actions désignées par leur commit (SHA) et non par une étiquette : voir veille.yml
       - name: Récupérer le code du dépôt
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
 
       - name: Récupérer la base (branche data)
         run: |
@@ -42,7 +43,7 @@ jobs:
           git restore --source=origin/data --worktree -- data/veille.db docs/articles.json docs/flux.xml
 
       - name: Installer Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
           python-version: "3.12"
 
