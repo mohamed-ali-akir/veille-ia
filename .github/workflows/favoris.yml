@@ -55,8 +55,12 @@ jobs:
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
           DISCORD_WEBHOOK_FAVORIS: ${{ secrets.DISCORD_WEBHOOK_FAVORIS }}
 
+      # "!cancelled()" : cette étape tourne même si favoris.py a planté en cours de route.
+      # Il enregistre la base après chaque favori : ce qui a déjà été fait (copie envoyée
+      # dans #favoris) doit être sauvegardé, sinon ce serait refait en double.
       - name: Sauvegarder si les favoris ont changé
         id: sauvegarde
+        if: ${{ !cancelled() }}
         run: |
           # Même empreinte que la base de la branche data = favoris inchangés
           if [ "$(git hash-object data/veille.db)" = "$(git rev-parse origin/data:data/veille.db)" ]; then
@@ -70,7 +74,7 @@ jobs:
   # Republie le site seulement si les favoris ont changé
   site:
     needs: favoris
-    if: ${{ needs.favoris.outputs.change == 'true' }}
+    if: ${{ !cancelled() && needs.favoris.outputs.change == 'true' }}
     permissions:
       contents: read
       pages: write
