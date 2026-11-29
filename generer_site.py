@@ -163,7 +163,9 @@ def main():
     FICHIER_JSON.parent.mkdir(exist_ok=True)
     with open(FICHIER_JSON, "w", encoding="utf-8") as fichier:
         # ensure_ascii=False : garde les accents lisibles (é au lieu de \u00e9)
-        json.dump(donnees, fichier, ensure_ascii=False, indent=1)
+        # separators : aucun espace ni retour à la ligne entre les valeurs. Le fichier est
+        # lu par le navigateur, pas par un humain : environ 10 % de moins à télécharger.
+        json.dump(donnees, fichier, ensure_ascii=False, separators=(",", ":"))
 
     FICHIER_FLUX.write_text(creer_flux_rss(articles), encoding="utf-8")
 
