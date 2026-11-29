@@ -8,8 +8,8 @@
 #
 #  La branche garde un seul commit, remplacé à chaque sauvegarde :
 #  la base contient déjà tout l'historique des articles, inutile de
-#  garder 2 copies par jour d'un fichier de 1,5 Mo (le dépôt grossirait
-#  sans fin). Personne d'autre que les workflows n'écrit sur cette
+#  garder 2 copies par jour d'un fichier de plusieurs Mo, qui grossit à
+#  chaque veille (le dépôt grossirait sans fin). Personne d'autre que les workflows n'écrit sur cette
 #  branche, et ils ne tournent jamais en même temps (même groupe de
 #  concurrence) : remplacer le commit est sans risque.
 #  --force-with-lease refuse quand même si la branche a bougé entre-temps.
