@@ -83,16 +83,15 @@ def lire_articles(connexion):
 
 def lire_statistiques(connexion):
     """Compte les articles à chaque étape (affiché sur la page Méthodologie)."""
-    def compter(condition):
-        return connexion.execute(
-            f"SELECT COUNT(*) FROM articles WHERE {condition}"
-        ).fetchone()[0]
+    # Chaque requête est écrite en entier : aucun morceau de texte n'est collé dans le SQL
+    def compter(requete):
+        return connexion.execute(requete).fetchone()[0]
 
     return {
-        "collectes": compter("1 = 1"),
-        "gardes_mots_cles": compter("mots_cles != ''"),
-        "analyses_ia": compter("resume IS NOT NULL"),
-        "affiches": compter("note >= 1"),
+        "collectes": compter("SELECT COUNT(*) FROM articles"),
+        "gardes_mots_cles": compter("SELECT COUNT(*) FROM articles WHERE mots_cles != ''"),
+        "analyses_ia": compter("SELECT COUNT(*) FROM articles WHERE resume IS NOT NULL"),
+        "affiches": compter("SELECT COUNT(*) FROM articles WHERE note >= 1"),
     }
 
 
