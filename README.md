@@ -47,7 +47,7 @@ Toute la chaîne est lancée **deux fois par jour** par **GitHub Actions**
 | Synthèse | `essentiel.py` | Tous les 7 jours, « L'essentiel de la semaine » en 5 points, chacun relié à son article |
 | Bonus | `alerte_discord.py` | Envoie les articles notés 4 ou 5 (et la synthèse) sur Discord, un message par article |
 | Favoris | `favoris.py` | Un bot Discord lit mes réactions ⭐ : l'article passe dans l'onglet « Favoris » du site et le salon #favoris |
-| Qualité | `tests.py` | 41 tests automatiques, lancés à chaque push et avant chaque veille |
+| Qualité | `tests.py` | 45 tests automatiques, lancés à chaque push et avant chaque veille |
 
 ## Structure du projet
 
