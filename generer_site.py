@@ -25,14 +25,13 @@ from email.utils import format_datetime  # format de date imposé par le RSS
 from pathlib import Path
 
 from base import ouvrir_base
+from commun import URL_SITE, etoiles
 
 
 # ---------- Réglages ----------
 
 FICHIER_JSON = Path(__file__).parent / "docs" / "articles.json"
 FICHIER_FLUX = Path(__file__).parent / "docs" / "flux.xml"
-
-URL_SITE = "https://mohamed-ali-akir.github.io/veille-ia/"
 
 # Le flux RSS contient seulement les articles importants, les plus récents
 NOTE_MINIMALE_FLUX = 4
@@ -83,16 +82,15 @@ def lire_articles(connexion):
 
 def lire_statistiques(connexion):
     """Compte les articles à chaque étape (affiché sur la page Méthodologie)."""
-    def compter(condition):
-        return connexion.execute(
-            f"SELECT COUNT(*) FROM articles WHERE {condition}"
-        ).fetchone()[0]
+    # Chaque requête est écrite en entier : aucun morceau de texte n'est collé dans le SQL
+    def compter(requete):
+        return connexion.execute(requete).fetchone()[0]
 
     return {
-        "collectes": compter("1 = 1"),
-        "gardes_mots_cles": compter("mots_cles != ''"),
-        "analyses_ia": compter("resume IS NOT NULL"),
-        "affiches": compter("note >= 1"),
+        "collectes": compter("SELECT COUNT(*) FROM articles"),
+        "gardes_mots_cles": compter("SELECT COUNT(*) FROM articles WHERE mots_cles != ''"),
+        "analyses_ia": compter("SELECT COUNT(*) FROM articles WHERE resume IS NOT NULL"),
+        "affiches": compter("SELECT COUNT(*) FROM articles WHERE note >= 1"),
     }
 
 
@@ -130,7 +128,6 @@ def creer_flux_rss(articles):
 
     importants = [article for article in articles if article["note"] >= NOTE_MINIMALE_FLUX]
     for article in importants[:NOMBRE_ARTICLES_FLUX]:
-        etoiles = "★" * article["note"] + "☆" * (5 - article["note"])
         item = ET.SubElement(canal, "item")
         ET.SubElement(item, "title").text = article["titre"]
         ET.SubElement(item, "link").text = article["url"]
@@ -139,7 +136,7 @@ def creer_flux_rss(articles):
         ET.SubElement(item, "pubDate").text = format_datetime(
             datetime.fromisoformat(article["date"]))
         ET.SubElement(item, "description").text = (
-            f"{article['resume']}\n\n{etoiles} · {article['source']}")
+            f"{article['resume']}\n\n{etoiles(article['note'])} · {article['source']}")
         for tag in article["tags"]:
             ET.SubElement(item, "category").text = tag
 
@@ -166,7 +163,9 @@ def main():
     FICHIER_JSON.parent.mkdir(exist_ok=True)
     with open(FICHIER_JSON, "w", encoding="utf-8") as fichier:
         # ensure_ascii=False : garde les accents lisibles (é au lieu de \u00e9)
-        json.dump(donnees, fichier, ensure_ascii=False, indent=1)
+        # separators : aucun espace ni retour à la ligne entre les valeurs. Le fichier est
+        # lu par le navigateur, pas par un humain : environ 10 % de moins à télécharger.
+        json.dump(donnees, fichier, ensure_ascii=False, separators=(",", ":"))
 
     FICHIER_FLUX.write_text(creer_flux_rss(articles), encoding="utf-8")
 

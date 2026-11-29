@@ -27,7 +27,8 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 from base import ouvrir_base
-from reseau import ERREURS_RESEAU
+from commun import URL_SITE, USER_AGENT, etoiles
+from reseau import ERREURS_RESEAU, lire_reponse
 
 
 # ---------- Réglages ----------
@@ -46,14 +47,34 @@ AGE_MAX_JOURS = 2
 # de messages qu'un webhook peut envoyer en peu de temps
 PAUSE_ENTRE_MESSAGES = 1
 
-# Adresse du site, ajoutée dans les messages
-URL_SITE = "https://mohamed-ali-akir.github.io/veille-ia/"
-
 # Couleur de la carte selon la note (format hexadécimal converti en nombre)
 COULEURS = {5: 0xE8590C, 4: 0x1C7ED6}
 
+# Caractères qui ont un sens spécial dans un message Discord (le "Markdown") :
+# **gras**, _italique_, ~~barré~~, `code`, ||texte masqué||, > citation, # titre,
+# [texte](adresse) = lien dont l'adresse est cachée, <@123> = mention d'un membre.
+CARACTERES_MARKDOWN = "\\*_~`|>#[]<"
+
 
 # ---------- Fonctions ----------
+
+def echapper_markdown(texte, longueur_max):
+    """
+    Met une barre oblique inverse devant chaque caractère spécial de Discord, pour
+    qu'il s'affiche comme un simple caractère, et coupe le texte à longueur_max.
+    Le titre et le résumé viennent d'Internet : sans ça, un article piégé pourrait
+    afficher un lien trompeur, par exemple [Clique ici](https://site-pirate).
+    """
+    resultat = ""
+    for caractere in texte:
+        if caractere in CARACTERES_MARKDOWN:
+            caractere = "\\" + caractere
+        # On s'arrête AVANT de dépasser, pour ne jamais couper entre la barre et son caractère
+        if len(resultat) + len(caractere) > longueur_max:
+            break
+        resultat += caractere
+    return resultat
+
 
 def lire_articles_a_envoyer(connexion):
     """Renvoie les articles importants, récents et pas encore envoyés."""
@@ -74,15 +95,14 @@ def creer_carte(article):
     Transforme un article en "carte" Discord (un embed).
     Aussi utilisée par favoris.py pour le salon #favoris.
     """
-    etoiles = "★" * article["note"] + "☆" * (5 - article["note"])
     return {
         "author": {"name": "Veille IA", "url": URL_SITE},
-        "title": article["titre"][:250],
+        "title": echapper_markdown(article["titre"], 250),
         "url": article["url"],
-        "description": (article["resume"] or "")[:1000],
+        "description": echapper_markdown(article["resume"] or "", 1000),
         "color": COULEURS.get(article["note"], 0x868E96),
         "fields": [
-            {"name": "Note", "value": etoiles, "inline": True},
+            {"name": "Note", "value": etoiles(article["note"]), "inline": True},
             {"name": "Source", "value": article["source"], "inline": True},
             {"name": "Tags", "value": article["tags"] or "-", "inline": True},
         ],
@@ -96,17 +116,19 @@ def envoyer_sur_discord(url_webhook, message):
     (dont son identifiant). Renvoie ce message, ou None en cas d'erreur.
     Aussi utilisée par essentiel.py et favoris.py.
     """
+    # "allowed_mentions" vide = aucune mention autorisée : même si un titre contient
+    # "@everyone" ou la mention d'un membre, Discord ne prévient (ne "ping") personne.
+    message = {**message, "allowed_mentions": {"parse": []}}
     requete = urllib.request.Request(
         url_webhook + "?wait=true",
         data=json.dumps(message).encode("utf-8"),
         # Discord refuse les requêtes sans "User-Agent" (carte d'identité du programme)
-        headers={"Content-Type": "application/json",
-                 "User-Agent": "VeilleIA/1.0 (projet etudiant BTS SIO)"},
+        headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},
         method="POST",
     )
     try:
         with urllib.request.urlopen(requete, timeout=30) as reponse:
-            return json.load(reponse)
+            return json.loads(lire_reponse(reponse))
     except urllib.error.HTTPError as erreur:
         print(f"Erreur Discord {erreur.code} : {erreur.read().decode()[:200]}")
     except ERREURS_RESEAU as erreur:
@@ -122,7 +144,7 @@ def supprimer_sur_discord(url_webhook, message_id):
     """
     requete = urllib.request.Request(
         f"{url_webhook}/messages/{message_id}",
-        headers={"User-Agent": "VeilleIA/1.0 (projet etudiant BTS SIO)"},
+        headers={"User-Agent": USER_AGENT},
         method="DELETE",
     )
     try:

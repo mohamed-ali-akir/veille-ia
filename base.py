@@ -12,19 +12,27 @@ modifie ici et tous les scripts en profitent.
 =============================================================
 """
 
+import re
 import sqlite3
 from pathlib import Path
 
 # Fichier de la base de données (créé automatiquement)
 FICHIER_BDD = Path(__file__).parent / "data" / "veille.db"
 
+# Seuls types acceptés quand la migration ajoute une colonne (voir ajouter_colonne_si_absente)
+TYPES_AUTORISES = ("TEXT", "INTEGER NOT NULL DEFAULT 0")
 
-def ouvrir_base():
-    """Ouvre la base (et la crée si besoin), puis renvoie la connexion."""
+
+def ouvrir_base(fichier=FICHIER_BDD):
+    """
+    Ouvre la base (et la crée si besoin), puis renvoie la connexion.
+    Les scripts n'indiquent pas de fichier : ils ouvrent tous data/veille.db.
+    Les tests donnent ":memory:" : une base vide, en mémoire, effacée à la fin du test.
+    """
     # Crée le dossier "data" s'il n'existe pas
-    FICHIER_BDD.parent.mkdir(exist_ok=True)
+    Path(fichier).parent.mkdir(exist_ok=True)
 
-    connexion = sqlite3.connect(FICHIER_BDD)
+    connexion = sqlite3.connect(fichier)
 
     # Permet d'écrire article["titre"] au lieu de article[1]
     connexion.row_factory = sqlite3.Row
@@ -46,6 +54,7 @@ def ouvrir_base():
             resume           TEXT,     -- résumé en français écrit par l'IA
             note             INTEGER,  -- 0 = hors sujet, 1 à 5 = pertinence
             justification    TEXT,     -- une phrase de l'IA : "pourquoi cette note ?"
+            essais_ia        INTEGER NOT NULL DEFAULT 0,  -- réponses inutilisables de l'IA
 
             -- Colonnes remplies par alerte_discord.py
             alerte_envoyee   INTEGER NOT NULL DEFAULT 0,  -- 1 = déjà envoyé sur Discord
@@ -70,6 +79,18 @@ def ouvrir_base():
         )
     """)
 
+    # Étiquettes du dernier téléchargement de chaque flux RSS (remplie par collecte.py).
+    # Au téléchargement suivant, le site peut répondre "rien de nouveau" sans renvoyer
+    # tout le flux. Une table à part : les bases existantes la reçoivent telle quelle
+    # à la première ouverture, sans toucher à la table "articles".
+    connexion.execute("""
+        CREATE TABLE IF NOT EXISTS cache_flux (
+            url           TEXT PRIMARY KEY,  -- adresse du flux (sources.yml)
+            etag          TEXT,  -- en-tête "ETag" : empreinte du flux donnée par le site
+            last_modified TEXT   -- en-tête "Last-Modified" : date de dernière modification
+        )
+    """)
+
     # MIGRATION : "CREATE TABLE IF NOT EXISTS" ne modifie pas une table qui
     # existe déjà. Les colonnes ajoutées après coup doivent donc être
     # ajoutées à la main dans les bases existantes, avec ALTER TABLE.
@@ -78,6 +99,22 @@ def ouvrir_base():
     ajouter_colonne_si_absente(connexion, "articles", "discord_canal_id", "TEXT")
     ajouter_colonne_si_absente(connexion, "articles", "favori", "INTEGER NOT NULL DEFAULT 0")
     ajouter_colonne_si_absente(connexion, "articles", "discord_favori_message_id", "TEXT")
+    ajouter_colonne_si_absente(connexion, "articles", "essais_ia", "INTEGER NOT NULL DEFAULT 0")
+
+    # INDEX : comme l'index à la fin d'un livre, il permet à SQLite de trouver des
+    # lignes sans relire toute la table. On en crée un pour les colonnes qui servent
+    # à chercher : la note (site, alertes, synthèse), l'identifiant du message
+    # Discord (favoris.py retrouve l'article de chaque message), et le couple
+    # source + titre (collecte.py repère un article republié à une autre adresse).
+    # "IF NOT EXISTS" : les bases existantes le reçoivent à la première ouverture,
+    # ensuite cette ligne ne fait plus rien.
+    connexion.execute(
+        "CREATE INDEX IF NOT EXISTS index_articles_note ON articles (note)")
+    connexion.execute(
+        "CREATE INDEX IF NOT EXISTS index_articles_message_discord "
+        "ON articles (discord_message_id)")
+    connexion.execute(
+        "CREATE INDEX IF NOT EXISTS index_articles_source_titre ON articles (source, titre)")
 
     connexion.commit()
     return connexion
@@ -85,6 +122,17 @@ def ouvrir_base():
 
 def ajouter_colonne_si_absente(connexion, table, colonne, type_sql):
     """Ajoute une colonne à une table, seulement si elle n'existe pas encore."""
+    # Un nom de table ou de colonne ne peut pas être passé avec "?" comme une valeur :
+    # il est collé dans le texte de la requête. Ces noms sont écrits dans le code
+    # ci-dessus, mais on vérifie quand même leur forme (lettres minuscules, chiffres
+    # et "_") : même si un jour un nom venait d'ailleurs, il ne pourrait pas
+    # glisser du SQL dans la requête (injection SQL).
+    for nom in (table, colonne):
+        if not re.fullmatch("[a-z_][a-z0-9_]*", nom):
+            raise ValueError(f"Nom de table ou de colonne refusé : {nom!r}")
+    if type_sql not in TYPES_AUTORISES:
+        raise ValueError(f"Type de colonne refusé : {type_sql!r}")
+
     # PRAGMA table_info renvoie une ligne par colonne de la table
     colonnes = [ligne["name"] for ligne in connexion.execute(f"PRAGMA table_info({table})")]
     if colonne not in colonnes:

@@ -1,0 +1,23 @@
+"""
+=============================================================
+ MODULE PARTAGÉ : ce qui sert à plusieurs scripts
+=============================================================
+L'adresse du site, la "carte d'identité" du programme et
+l'affichage d'une note en étoiles sont utilisés par plusieurs
+scripts. Ils sont écrits ici UNE seule fois : avant, ils
+étaient recopiés dans chaque fichier, et pour en changer un
+il fallait penser à le modifier partout.
+=============================================================
+"""
+
+# Adresse du site, ajoutée dans les messages Discord et dans le flux RSS
+URL_SITE = "https://mohamed-ali-akir.github.io/veille-ia/"
+
+# "Carte d'identité" envoyée aux sites. Certains sites, comme Reddit ou Discord,
+# refusent les programmes qui ne se présentent pas.
+USER_AGENT = "VeilleIA/1.0 (projet etudiant BTS SIO)"
+
+
+def etoiles(note):
+    """Transforme une note en étoiles : 4 -> "★★★★☆"."""
+    return "★" * note + "☆" * (5 - note)

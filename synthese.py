@@ -23,6 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 from base import ouvrir_base
+from commun import etoiles
 
 
 # ---------- Réglages ----------
@@ -84,9 +85,8 @@ def main():
 
     lignes += ["", f"## Les {NOMBRE_ARTICLES} articles marquants", ""]
     for article in articles[:NOMBRE_ARTICLES]:
-        etoiles = "★" * article["note"] + "☆" * (5 - article["note"])
         lignes.append(f"### [{article['titre']}]({article['url']})")
-        lignes.append(f"{etoiles} · {article['source']} · {article['tags']}")
+        lignes.append(f"{etoiles(article['note'])} · {article['source']} · {article['tags']}")
         lignes.append("")
         lignes.append(article["resume"] or "")
         lignes.append("")
