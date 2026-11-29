@@ -91,8 +91,9 @@ def ouvrir_base(fichier=FICHIER_BDD):
 
     # INDEX : comme l'index à la fin d'un livre, il permet à SQLite de trouver des
     # lignes sans relire toute la table. On en crée un pour les colonnes qui servent
-    # à chercher : la note (site, alertes, synthèse) et l'identifiant du message
-    # Discord (favoris.py retrouve l'article de chaque message).
+    # à chercher : la note (site, alertes, synthèse), l'identifiant du message
+    # Discord (favoris.py retrouve l'article de chaque message), et le couple
+    # source + titre (collecte.py repère un article republié à une autre adresse).
     # "IF NOT EXISTS" : les bases existantes le reçoivent à la première ouverture,
     # ensuite cette ligne ne fait plus rien.
     connexion.execute(
@@ -100,6 +101,8 @@ def ouvrir_base(fichier=FICHIER_BDD):
     connexion.execute(
         "CREATE INDEX IF NOT EXISTS index_articles_message_discord "
         "ON articles (discord_message_id)")
+    connexion.execute(
+        "CREATE INDEX IF NOT EXISTS index_articles_source_titre ON articles (source, titre)")
 
     connexion.commit()
     return connexion

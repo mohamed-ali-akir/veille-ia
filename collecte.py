@@ -124,6 +124,23 @@ def telecharger_flux(url):
         return None, None
 
 
+def deja_publie(connexion, nom_source, titre):
+    """
+    Renvoie True si cette source a déjà un article avec exactement ce titre,
+    collecté ces AGE_MAX_JOURS derniers jours.
+    L'adresse (URL) ne suffit pas à repérer un doublon : certains sites republient
+    le même article à une nouvelle adresse (par exemple quand la date écrite dans
+    l'adresse change). Sans ce contrôle, l'article serait analysé, affiché et
+    envoyé sur Discord une deuxième fois.
+    """
+    limite = (datetime.now(timezone.utc) - timedelta(days=AGE_MAX_JOURS)).isoformat()
+    doublon = connexion.execute(
+        "SELECT 1 FROM articles WHERE source = ? AND titre = ? AND date_collecte >= ?",
+        (nom_source, titre, limite),
+    ).fetchone()
+    return doublon is not None
+
+
 def collecter_source(connexion, source):
     """
     Télécharge le flux d'une source et enregistre ses nouveaux articles.
@@ -154,6 +171,10 @@ def collecter_source(connexion, source):
         if est_trop_ancien(date):
             continue  # article trop vieux, on passe au suivant
 
+        titre = nettoyer_texte(titre)
+        if deja_publie(connexion, source["nom"], titre):
+            continue  # même article republié à une autre adresse, on passe au suivant
+
         # "INSERT OR IGNORE" : si l'URL existe déjà, SQLite ignore l'article
         curseur = connexion.execute(
             """
@@ -163,7 +184,7 @@ def collecter_source(connexion, source):
             VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                nettoyer_texte(titre),
+                titre,
                 url,
                 source["nom"],
                 source.get("categorie"),

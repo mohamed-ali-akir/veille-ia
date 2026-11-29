@@ -101,6 +101,35 @@ class TestLiens(unittest.TestCase):
         self.assertEqual(urls, ["https://exemple.test/vrai"])
 
 
+class TestDoublons(unittest.TestCase):
+    """Étape 1 : un article republié à une autre adresse n'est pas enregistré deux fois."""
+
+    def collecter(self, connexion, nom_source, articles):
+        """Collecte un faux flux : articles = liste de couples (adresse, titre)."""
+        flux = mock.Mock(entries=[{"link": url, "title": titre} for url, titre in articles])
+        with mock.patch("collecte.telecharger_flux", return_value=(b"", "")), \
+             mock.patch("feedparser.parse", return_value=flux):
+            return collecte.collecter_source(
+                connexion, {"nom": nom_source, "url": "https://exemple.test/flux"}
+            )
+
+    def test_meme_titre_meme_source_autre_adresse(self):
+        connexion = base.ouvrir_base(":memory:")
+        self.assertEqual(self.collecter(connexion, "Site A", [
+            ("https://exemple.test/2026/11/11/article", "Le même article"),
+        ]), 1)
+        # Le lendemain, le site republie l'article : seule la date dans l'adresse change
+        self.assertEqual(self.collecter(connexion, "Site A", [
+            ("https://exemple.test/2026/11/12/article", "Le même article"),
+            ("https://exemple.test/2026/11/12/autre", "Un autre article"),
+        ]), 1)
+        # Le même titre chez une AUTRE source n'est pas un doublon
+        self.assertEqual(self.collecter(connexion, "Site B", [
+            ("https://autre.test/article", "Le même article"),
+        ]), 1)
+        connexion.close()
+
+
 class TestMotsCles(unittest.TestCase):
     """Étape 2, phase 1 : le filtre par mots-clés."""
 
