@@ -3,15 +3,75 @@
 Outil de **veille technologique automatisée** sur l'intelligence artificielle,
 du point de vue d'un développeur. Réalisé dans le cadre du **BTS SIO option SLAM**.
 
+[![Tests](https://github.com/mohamed-ali-akir/veille-ia/actions/workflows/tests.yml/badge.svg)](https://github.com/mohamed-ali-akir/veille-ia/actions/workflows/tests.yml)
+[![Veille automatique](https://github.com/mohamed-ali-akir/veille-ia/actions/workflows/veille.yml/badge.svg)](https://github.com/mohamed-ali-akir/veille-ia/actions/workflows/veille.yml)
+[![Licence MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+
 🔎 **Site de la veille :** https://mohamed-ali-akir.github.io/veille-ia/
 
-Chaque jour, le programme récupère les articles de 16 sources (flux RSS), garde ceux
-qui parlent d'IA, les fait résumer et noter par une IA (Google Gemini), les stocke
-dans une base SQLite et les publie sur un site avec **recherche instantanée**.
-Les articles les plus importants sont aussi envoyés sur **Discord**, et chaque semaine
-l'IA écrit **« L'essentiel de la semaine »** en 5 points sourcés.
-
 📡 **Suivre la veille dans un lecteur RSS :** https://mohamed-ali-akir.github.io/veille-ia/flux.xml
+
+## Ce que ça fait
+
+- **Collecte** : chaque jour, le programme récupère les articles de 16 sources (flux RSS).
+- **Tri** : il garde ceux qui parlent d'IA, puis les fait résumer en français et noter de 0 à 5 par une IA (Google Gemini), qui justifie sa note.
+- **Stockage** : tout est enregistré dans une base SQLite.
+- **Site** : les articles sont publiés sur un site avec **recherche instantanée**, filtres (source, période, note, tag) et onglet « Favoris ».
+- **Discord** : les articles les plus importants (4 ou 5 étoiles) sont aussi envoyés sur **Discord** ; une réaction ⭐ sous une alerte en fait un favori.
+- **Synthèse** : chaque semaine, l'IA écrit **« L'essentiel de la semaine »** en 5 points sourcés.
+- **Flux RSS** : la veille devient elle-même une source, à suivre dans n'importe quel lecteur RSS.
+
+## Stack
+
+| Couche | Outil | Version |
+|---|---|---|
+| Langage | Python | 3.12 (celle des workflows) |
+| Lecture des flux RSS | feedparser | 6.0.14 |
+| Fichiers de réglages | PyYAML | 6.0.3 |
+| Base de données | SQLite (module `sqlite3` de Python) | fournie avec Python |
+| IA | API Google Gemini, ou Mistral s'il n'y a pas de clé Gemini | `gemini-flash-lite-latest`, `mistral-small-latest` |
+| Site | HTML, CSS et JavaScript sans framework, publié par GitHub Pages | |
+| Automatisation | GitHub Actions (4 workflows) | |
+| Alertes et favoris | Discord (webhook pour écrire, bot pour lire les réactions) | API v10 |
+
+## Utilisation sur mon PC (Windows)
+
+```bash
+py -m pip install -r requirements.txt   # installer les bibliothèques (une seule fois)
+git fetch origin data                   # récupérer les dernières données de la veille...
+git restore --source=origin/data --worktree -- data/veille.db docs/articles.json docs/flux.xml   # ...et les copier ici
+py collecte.py                          # récupérer les nouveaux articles
+py tri.py                               # filtrer + analyser par l'IA
+py essentiel.py --forcer                # écrire l'essentiel de la semaine tout de suite
+py generer_site.py                      # mettre à jour docs/articles.json et docs/flux.xml
+py alerte_discord.py                    # envoyer les alertes Discord
+py favoris.py                           # synchroniser les favoris (réactions ⭐)
+py -m unittest -v tests                 # lancer les tests
+py chercher.py agent                    # chercher un article en ligne de commande
+py synthese.py                          # brouillon de la synthèse du mois (syntheses/)
+py -m http.server --directory docs      # voir le site sur http://localhost:8000
+```
+
+Sous Linux (GitHub Actions), on remplace `py` par `python`.
+
+> ⚠️ GitHub Actions modifie la base deux fois par jour. Avant de travailler sur mon PC, je récupère
+> les dernières données (les deux commandes `git` ci-dessus). Les fichiers de données sont ignorés par git sur
+> `main` : une base modifiée sur mon PC n'est jamais envoyée par erreur.
+
+## Tests
+
+```bash
+py -m unittest -v tests                 # tous les tests (ou : py tests.py)
+```
+
+Les tests tournent **sans internet et sans clé d'API** : les réponses du réseau sont imitées.
+Ils vérifient le nettoyage des textes, le refus des liens qui ne sont pas `http`/`https`, les doublons,
+le filtre par mots-clés, la vérification des réponses de l'IA, la séparation entre la consigne et les articles,
+les messages Discord (mentions, caractères spéciaux), la base (migration, noms de colonnes), le flux RSS,
+les pannes réseau et les favoris.
+
+Ils sont lancés par `tests.yml` à chaque push et pull request, et par `veille.yml` avant chaque veille :
+si un test échoue, la veille ne tourne pas.
 
 ## Architecture
 
@@ -94,30 +154,6 @@ veille-ia/
 
 Le site publié assemble les deux : le HTML, le CSS et le JavaScript de `main`, les données de `data`.
 
-## Utilisation sur mon PC (Windows)
-
-```bash
-py -m pip install -r requirements.txt   # installer les bibliothèques (une seule fois)
-git fetch origin data                   # récupérer les dernières données de la veille...
-git restore --source=origin/data --worktree -- data/veille.db docs/articles.json docs/flux.xml   # ...et les copier ici
-py collecte.py                          # récupérer les nouveaux articles
-py tri.py                               # filtrer + analyser par l'IA
-py essentiel.py --forcer                # écrire l'essentiel de la semaine tout de suite
-py generer_site.py                      # mettre à jour docs/articles.json et docs/flux.xml
-py alerte_discord.py                    # envoyer les alertes Discord
-py favoris.py                           # synchroniser les favoris (réactions ⭐)
-py -m unittest -v tests                 # lancer les tests
-py chercher.py agent                    # chercher un article en ligne de commande
-py synthese.py                          # brouillon de la synthèse du mois (syntheses/)
-py -m http.server --directory docs      # voir le site sur http://localhost:8000
-```
-
-Sous Linux (GitHub Actions), on remplace `py` par `python`.
-
-> ⚠️ GitHub Actions modifie la base deux fois par jour. Avant de travailler sur mon PC, je récupère
-> les dernières données (les deux commandes `git` ci-dessus). Les fichiers de données sont ignorés par git sur
-> `main` : une base modifiée sur mon PC n'est jamais envoyée par erreur.
-
 ## Fiabilité
 
 La veille tourne seule, sans personne pour la surveiller. Elle est donc conçue pour encaisser les pannes :
@@ -125,9 +161,22 @@ La veille tourne seule, sans personne pour la surveiller. Elle est donc conçue 
 - **Pannes réseau** : toutes les erreurs possibles (site injoignable, délai dépassé, connexion coupée, réponse tronquée) sont regroupées dans `reseau.py`. Une panne passagère de l'API d'IA (erreur 5xx, connexion coupée) est réessayée 3 fois, avec une pause qui double à chaque essai. Une source ou un message Discord en échec n'arrête jamais le reste.
 - **Rien n'est perdu** : la base enregistre chaque article dès qu'il est traité, et le workflow sauvegarde ce qui a été fait même si une étape plante. Un article envoyé sur Discord est donc toujours marqué comme envoyé : il ne sera jamais renvoyé en double.
 - **Pas de conflit** : la veille et les favoris partagent le même groupe de concurrence, ils ne modifient jamais la base en même temps. Les données vont sur la branche `data`, où personne d'autre n'écrit : un commit poussé sur `main` pendant la veille ne la gêne plus.
-- **Versions figées** des bibliothèques (`requirements.txt`), mises à jour par Dependabot après passage des tests.
+- **Pas d'essai sans fin** : un article que l'IA n'arrive pas à analyser est laissé de côté après 3 essais, et après 3 pannes de suite de l'API l'analyse s'arrête jusqu'au lancement suivant.
+- **Versions figées** des bibliothèques (`requirements.txt`), avec leurs empreintes SHA-256, mises à jour par Dependabot après passage des tests.
 
-## Secrets (jamais dans le code)
+## Sécurité
+
+Tout ce qui vient d'Internet (flux RSS, réponses de l'IA, messages Discord) est traité comme non fiable :
+
+- **Liens** : seuls les liens `http` et `https` sont enregistrés (`collecte.py`) et rendus cliquables (`docs/app.js`). Un lien `javascript:` venu d'un flux piraté est refusé.
+- **Affichage** : le site insère les textes avec `textContent`, jamais comme du HTML : une balise `<script>` dans un titre s'affiche, elle ne s'exécute pas.
+- **IA** : la consigne et les articles partent dans deux messages séparés, et les articles sont encadrés par des balises : un article ne peut pas donner d'ordres à l'IA (injection de prompt). Sa réponse est vérifiée avant d'être enregistrée (note ramenée entre 0 et 5, tags pris dans une liste fixe, textes coupés), et chaque point de la synthèse doit renvoyer à un article qu'on lui a vraiment donné.
+- **Discord** : aucune mention n'est autorisée dans les messages (`@everyone` ne prévient personne) et les caractères spéciaux des titres et des résumés sont neutralisés (pas de lien à l'adresse cachée). Le bot n'a que deux droits : voir le salon et lire l'historique.
+- **SQL** : requêtes paramétrées (`?`) partout ; les noms de colonnes ajoutés par la migration sont vérifiés.
+- **Réseau** : chaque requête a un délai maximum, chaque réponse une taille maximum (5 Mo).
+- **GitHub Actions** : chaque job n'a que les permissions dont il a besoin, les actions sont épinglées par commit (SHA) et les bibliothèques Python par empreinte SHA-256.
+
+### Secrets (jamais dans le code)
 
 Le dépôt est public : les clés sont dans des **variables d'environnement**.
 
@@ -148,3 +197,17 @@ Ouvre `sources.yml` et ajoute un bloc :
     url: https://adresse-du-flux-rss
     categorie: Actualité FR
 ```
+
+## Limites connues
+
+- Les résumés et les notes sont écrits par une IA : ils peuvent être faux. Chaque article garde le lien vers l'original et la justification de sa note, pour vérifier.
+- L'offre gratuite de Gemini limite le débit : 50 articles analysés au maximum par lancement, les autres attendent le suivant.
+- Une source qui ne répond plus (Reddit, par exemple, refuse souvent les robots) est seulement signalée dans le journal du workflow : rien ne me prévient.
+- Le site télécharge tous les articles dans un seul fichier (`articles.json`), même s'il n'en affiche que 30 à la fois. Ce fichier grossit avec le temps : il n'y a pas encore d'archivage des anciens articles.
+- Un même sujet traité par deux sources apparaît deux fois : les doublons ne sont repérés qu'à l'intérieur d'une même source (même adresse ou même titre).
+- Les favoris arrivent sur le site avec quelques minutes de retard (les réactions sont lues toutes les 5 minutes), et toute réaction ⭐ dans le salon compte, quel que soit son auteur.
+- La branche `data` ne garde qu'un seul commit : il n'y a pas d'historique des anciennes versions de la base.
+
+## Licence
+
+Code sous licence MIT : voir [LICENSE](LICENSE).
