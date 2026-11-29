@@ -79,6 +79,18 @@ def ouvrir_base(fichier=FICHIER_BDD):
         )
     """)
 
+    # Étiquettes du dernier téléchargement de chaque flux RSS (remplie par collecte.py).
+    # Au téléchargement suivant, le site peut répondre "rien de nouveau" sans renvoyer
+    # tout le flux. Une table à part : les bases existantes la reçoivent telle quelle
+    # à la première ouverture, sans toucher à la table "articles".
+    connexion.execute("""
+        CREATE TABLE IF NOT EXISTS cache_flux (
+            url           TEXT PRIMARY KEY,  -- adresse du flux (sources.yml)
+            etag          TEXT,  -- en-tête "ETag" : empreinte du flux donnée par le site
+            last_modified TEXT   -- en-tête "Last-Modified" : date de dernière modification
+        )
+    """)
+
     # MIGRATION : "CREATE TABLE IF NOT EXISTS" ne modifie pas une table qui
     # existe déjà. Les colonnes ajoutées après coup doivent donc être
     # ajoutées à la main dans les bases existantes, avec ALTER TABLE.

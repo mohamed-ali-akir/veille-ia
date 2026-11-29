@@ -18,6 +18,7 @@ Pour le lancer :  py collecte.py   (Windows)
 import html
 import re
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -48,6 +49,10 @@ PAUSE_ENTRE_SOURCES = 1
 # Temps maximum (en secondes) pour attendre la réponse d'un site.
 # Sans ça, un site en panne pourrait bloquer le script indéfiniment.
 DELAI_MAX = 20
+
+# Valeur renvoyée par telecharger_flux quand le site répond que son flux
+# n'a pas changé depuis le dernier téléchargement (code HTTP 304)
+PAS_DE_NOUVEAUTE = "pas de nouveauté"
 
 
 # ---------- Fonctions ----------
@@ -101,21 +106,50 @@ def est_lien_web(url):
     return morceaux.scheme in ("http", "https") and bool(morceaux.netloc)
 
 
-def telecharger_flux(url):
+def lire_cache(connexion, url):
     """
-    Télécharge un flux RSS. Renvoie (contenu, type de contenu), ou (None, None)
-    si le site ne répond pas ou si sa réponse est trop grosse.
+    Renvoie (etag, last_modified) : les deux "étiquettes" que le site a données
+    au dernier téléchargement de ce flux, ou (None, None) si on ne l'a jamais téléchargé.
+    """
+    ligne = connexion.execute(
+        "SELECT etag, last_modified FROM cache_flux WHERE url = ?", (url,)
+    ).fetchone()
+    if ligne is None:
+        return None, None
+    return ligne["etag"], ligne["last_modified"]
+
+
+def telecharger_flux(url, etag=None, last_modified=None):
+    """
+    Télécharge un flux RSS. Renvoie (contenu, en-têtes de la réponse), ou :
+      - (PAS_DE_NOUVEAUTE, None) si le site répond que le flux n'a pas changé ;
+      - (None, None) si le site ne répond pas ou si sa réponse est trop grosse.
     On télécharge nous-mêmes, au lieu de laisser faire feedparser, pour limiter
     la taille de la réponse (voir TAILLE_MAX_REPONSE dans reseau.py).
     """
-    requete = urllib.request.Request(url, headers={
+    entetes = {
         "User-Agent": USER_AGENT,
         # Ce qu'on accepte de recevoir : un flux Atom ou RSS (les deux sont du XML)
         "Accept": "application/atom+xml, application/rss+xml, application/xml;q=0.9, */*;q=0.1",
-    })
+    }
+    # TÉLÉCHARGEMENT CONDITIONNEL : on renvoie au site les étiquettes qu'il nous a données
+    # la dernière fois. S'il n'a rien publié depuis, il répond seulement "304 Not Modified",
+    # sans renvoyer tout le flux : moins de données pour lui et pour nous.
+    if etag:
+        entetes["If-None-Match"] = etag
+    if last_modified:
+        entetes["If-Modified-Since"] = last_modified
+
+    requete = urllib.request.Request(url, headers=entetes)
     try:
         with urllib.request.urlopen(requete, timeout=DELAI_MAX) as reponse:
-            return lire_reponse(reponse), reponse.headers.get("Content-Type", "")
+            return lire_reponse(reponse), reponse.headers
+    except urllib.error.HTTPError as erreur:
+        # Python range la réponse 304 parmi les erreurs HTTP, mais ce n'en est pas une
+        if erreur.code == 304:
+            return PAS_DE_NOUVEAUTE, None
+        print(f"  Téléchargement impossible : {erreur}")
+        return None, None
     except ERREURS_RESEAU as erreur:
         print(f"  Téléchargement impossible : {erreur}")
         return None, None
@@ -143,11 +177,15 @@ def collecter_source(connexion, source):
     Télécharge le flux d'une source et enregistre ses nouveaux articles.
     Renvoie le nombre de nouveaux articles, ou None en cas d'erreur.
     """
-    contenu, type_contenu = telecharger_flux(source["url"])
+    etag, last_modified = lire_cache(connexion, source["url"])
+    contenu, entetes = telecharger_flux(source["url"], etag, last_modified)
     if contenu is None:
         return None
+    if contenu == PAS_DE_NOUVEAUTE:
+        return 0  # le flux n'a pas changé depuis la dernière fois : aucun nouvel article
     # "content-type" donne à feedparser l'encodage annoncé par le site (UTF-8...)
-    flux = feedparser.parse(contenu, response_headers={"content-type": type_contenu})
+    flux = feedparser.parse(contenu,
+                            response_headers={"content-type": entetes.get("Content-Type", "")})
 
     # Si le flux n'a renvoyé aucun article, c'est qu'il y a un problème
     if not flux.entries:
@@ -192,6 +230,13 @@ def collecter_source(connexion, source):
         )
         nouveaux += curseur.rowcount  # 1 si ajouté, 0 si déjà présent
 
+    # On garde les étiquettes de ce téléchargement pour le prochain (voir telecharger_flux).
+    # Elles sont enregistrées dans le même commit que les articles : si le script plante
+    # avant, on ne risque pas d'avoir les étiquettes sans les articles qui vont avec.
+    connexion.execute(
+        "INSERT OR REPLACE INTO cache_flux (url, etag, last_modified) VALUES (?, ?, ?)",
+        (source["url"], entetes.get("ETag"), entetes.get("Last-Modified")),
+    )
     connexion.commit()
     return nouveaux
 
