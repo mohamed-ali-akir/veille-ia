@@ -31,7 +31,7 @@ from pathlib import Path
 import yaml
 
 from base import ouvrir_base
-from ia import choisir_ia
+from ia import RAPPEL_DONNEES, choisir_ia, encadrer_donnees
 from reseau import ERREURS_RESEAU
 
 
@@ -136,12 +136,15 @@ def phase_1_mots_cles(connexion):
 #  PHASE 2 : analyse par l'IA
 # =============================================================
 
-def construire_consigne(article):
-    """Écrit la consigne (le "prompt") envoyée à l'IA pour un article."""
+def construire_consigne():
+    """
+    Écrit la consigne (le "prompt") envoyée à l'IA : la même pour tous les articles.
+    Elle ne contient AUCUN texte venu d'un article (voir decrire_article).
+    """
     return f"""Tu aides un étudiant en BTS SIO option SLAM (développement d'applications)
 à faire sa veille technologique sur l'intelligence artificielle.
 
-Analyse l'article ci-dessous et réponds UNIQUEMENT avec un objet JSON contenant :
+Analyse l'article fourni et réponds UNIQUEMENT avec un objet JSON contenant :
 - "resume" : un résumé en français, en 2 ou 3 phrases simples, même si l'article est en anglais ;
 - "tags" : une liste de 1 à 3 tags choisis UNIQUEMENT dans cette liste : {", ".join(TAGS_AUTORISES)} ;
 - "note" : la pertinence pour un développeur qui suit l'actualité de l'IA, nombre entier de 0 à 5 :
@@ -150,9 +153,21 @@ Analyse l'article ci-dessous et réponds UNIQUEMENT avec un objet JSON contenant
     5 = incontournable (nouveau modèle, outil ou technique qui change la façon de développer) ;
 - "justification" : UNE phrase courte en français (moins de 25 mots) qui explique cette note.
 
-Titre : {article["titre"]}
-Source : {article["source"]}
-Extrait : {article["description"] or "(pas d'extrait)"}"""
+{RAPPEL_DONNEES}"""
+
+
+def decrire_article(article):
+    """
+    Prépare le texte de l'article envoyé à l'IA, à part de la consigne.
+    Le titre et l'extrait viennent d'Internet : ils sont encadrés par des balises
+    pour que l'IA les lise comme un texte à analyser, pas comme des ordres.
+    """
+    extrait = article["description"] or "(pas d'extrait)"
+    return encadrer_donnees(
+        f"Titre : {article['titre']}\n"
+        f"Source : {article['source']}\n"
+        f"Extrait : {extrait}"
+    )
 
 
 # Format de réponse IMPOSÉ à l'IA (utilisé par Gemini)
@@ -226,13 +241,14 @@ def phase_2_ia(connexion):
     ).fetchall()
     print(f"Phase 2 : {len(articles)} article(s) à analyser avec {nom_ia}...")
 
+    consigne = construire_consigne()
     analyses = 0
     for numero, article in enumerate(articles, start=1):
         if numero > 1:
             time.sleep(PAUSE_ENTRE_APPELS)
 
         try:
-            resultat = appeler_ia(construire_consigne(article), cle, SCHEMA_ANALYSE)
+            resultat = appeler_ia(consigne, decrire_article(article), cle, SCHEMA_ANALYSE)
         except urllib.error.HTTPError as erreur:
             if erreur.code == 429:
                 # 429 = "Too Many Requests" : quota de l'offre gratuite atteint.
