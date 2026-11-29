@@ -14,6 +14,7 @@ Pour les lancer :  py -m unittest -v tests
 import http.client
 import io
 import json
+import sqlite3
 import unittest
 import urllib.error
 from unittest import mock
@@ -54,6 +55,44 @@ class TestAge(unittest.TestCase):
 
     def test_date_inconnue_gardee(self):
         self.assertFalse(collecte.est_trop_ancien(None))
+
+
+class TestLiens(unittest.TestCase):
+    """Étape 1 : seuls les vrais liens web (http ou https) sont enregistrés."""
+
+    def test_liens_web_acceptes(self):
+        self.assertTrue(collecte.est_lien_web("https://exemple.test/article"))
+        self.assertTrue(collecte.est_lien_web("http://exemple.test/article"))
+
+    def test_lien_javascript_refuse(self):
+        # Un flux piraté pourrait mettre du code à la place de l'adresse de l'article
+        self.assertFalse(collecte.est_lien_web("javascript:alert(1)"))
+        self.assertFalse(collecte.est_lien_web("JavaScript:alert(1)"))
+        self.assertFalse(collecte.est_lien_web(" javascript:alert(1)"))
+        self.assertFalse(collecte.est_lien_web("data:text/html,<script>alert(1)</script>"))
+
+    def test_lien_sans_site_refuse(self):
+        self.assertFalse(collecte.est_lien_web("https://"))
+        self.assertFalse(collecte.est_lien_web("/article-sans-site"))
+        self.assertFalse(collecte.est_lien_web(None))
+
+    def test_article_au_lien_piege_pas_enregistre(self):
+        connexion = sqlite3.connect(":memory:")
+        connexion.execute(
+            "CREATE TABLE articles (titre, url UNIQUE, source, categorie,"
+            " date_publication, date_collecte, description)"
+        )
+        flux = mock.Mock(entries=[
+            {"link": "javascript:alert(1)", "title": "Article piégé"},
+            {"link": "https://exemple.test/vrai", "title": "Vrai article"},
+        ])
+        with mock.patch("feedparser.parse", return_value=flux):
+            nouveaux = collecte.collecter_source(
+                connexion, {"nom": "Test", "url": "https://exemple.test/flux"}
+            )
+        self.assertEqual(nouveaux, 1)
+        urls = [ligne[0] for ligne in connexion.execute("SELECT url FROM articles")]
+        self.assertEqual(urls, ["https://exemple.test/vrai"])
 
 
 class TestMotsCles(unittest.TestCase):

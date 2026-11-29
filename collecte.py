@@ -21,6 +21,7 @@ import socket
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import feedparser  # bibliothèque qui sait lire les flux RSS
 import yaml        # bibliothèque qui sait lire le fichier sources.yml
@@ -87,6 +88,21 @@ def est_trop_ancien(date_texte):
     return date < limite
 
 
+def est_lien_web(url):
+    """
+    Renvoie True si l'adresse est un vrai lien web : http:// ou https://, avec un nom de site.
+    Un flux piraté pourrait fournir "javascript:..." à la place de l'adresse de l'article :
+    ce lien exécuterait du code chez le visiteur qui clique dessus, donc on refuse l'article.
+    """
+    if not isinstance(url, str):
+        return False
+    try:
+        morceaux = urlsplit(url)
+    except ValueError:
+        return False  # adresse mal formée
+    return morceaux.scheme in ("http", "https") and bool(morceaux.netloc)
+
+
 def collecter_source(connexion, source):
     """
     Télécharge le flux d'une source et enregistre ses nouveaux articles.
@@ -106,6 +122,8 @@ def collecter_source(connexion, source):
         titre = entree.get("title")
         if not url or not titre:
             continue  # article incomplet, on passe au suivant
+        if not est_lien_web(url):
+            continue  # lien qui n'est pas une adresse web (sécurité), on passe au suivant
 
         date = date_de_publication(entree)
         if est_trop_ancien(date):

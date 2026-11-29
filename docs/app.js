@@ -59,6 +59,18 @@ function creerElement(balise, classe, texte) {
     return element;
 }
 
+/** Renvoie true si l'adresse est un vrai lien web (http ou https).
+ *  Un flux RSS piraté pourrait fournir un lien "javascript:..." : cliquer dessus
+ *  exécuterait du code sur ce site. Un tel lien n'est jamais rendu cliquable. */
+function estLienWeb(adresse) {
+    try {
+        const protocole = new URL(adresse).protocol;
+        return protocole === "http:" || protocole === "https:";
+    } catch (erreur) {
+        return false;  // adresse vide ou mal formée
+    }
+}
+
 /** Ajoute le texte dans l'élément en surlignant (<mark>) les mots cherchés.
  *  La comparaison ignore les accents : "securite" surligne "sécurité". */
 function ajouterTexteSurligne(element, texte, mots) {
@@ -193,7 +205,7 @@ function creerCarte(article, mots) {
     // Titre cliquable (ouvre l'article d'origine dans un nouvel onglet)
     const titre = creerElement("h3", "article-titre");
     const lien = creerElement("a");
-    lien.href = article.url;
+    if (estLienWeb(article.url)) lien.href = article.url;
     lien.target = "_blank";
     lien.rel = "noopener";
     ajouterTexteSurligne(lien, article.titre, mots);
@@ -297,7 +309,7 @@ function remplirEssentiel() {
         const element = creerElement("li", "", point.texte + " ");
         // Lien vers l'article d'origine : on peut vérifier ce que dit l'IA
         const lien = creerElement("a", "essentiel-source", `→ ${point.source}`);
-        lien.href = point.url;
+        if (estLienWeb(point.url)) lien.href = point.url;
         lien.target = "_blank";
         lien.rel = "noopener";
         lien.title = point.titre;
