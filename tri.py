@@ -25,7 +25,6 @@ Pour le lancer :  py tri.py
 import json
 import re
 import time
-import urllib.error
 from pathlib import Path
 
 import yaml
@@ -46,6 +45,15 @@ MAX_ARTICLES_IA = 50
 # Pause (en secondes) entre deux appels à l'IA
 # (l'offre gratuite limite aussi le nombre de requêtes par minute)
 PAUSE_ENTRE_APPELS = 5
+
+# Nombre maximum d'essais pour un même article. Pour certains articles, l'IA renvoie
+# à chaque fois une réponse inutilisable : sans limite, ils seraient renvoyés à chaque
+# lancement, pour toujours, et gaspilleraient le quota à la place des nouveaux articles.
+MAX_ESSAIS_IA = 3
+
+# Si l'API échoue X fois de suite (panne, clé refusée...), inutile d'insister
+# sur les articles suivants : on arrête et on reprendra au prochain lancement.
+MAX_PANNES_DE_SUITE = 3
 
 # Liste FIXE des tags : l'IA doit choisir dedans.
 # Une liste fixe permet de filtrer les articles par tag sur le site
@@ -229,44 +237,58 @@ def phase_2_ia(connexion):
               "(GEMINI_API_KEY ou MISTRAL_API_KEY). Analyse IA ignorée.")
         return
 
-    # Les plus récents d'abord : le site affiche en priorité l'actualité fraîche
+    # Les plus récents d'abord : le site affiche en priorité l'actualité fraîche.
+    # "essais_ia < ?" : on laisse de côté les articles déjà essayés MAX_ESSAIS_IA fois.
     articles = connexion.execute(
         """
         SELECT id, titre, source, description FROM articles
-        WHERE mots_cles != '' AND justification IS NULL
+        WHERE mots_cles != '' AND justification IS NULL AND essais_ia < ?
         ORDER BY date_publication DESC
         LIMIT ?
         """,
-        (MAX_ARTICLES_IA,),
+        (MAX_ESSAIS_IA, MAX_ARTICLES_IA),
     ).fetchall()
     print(f"Phase 2 : {len(articles)} article(s) à analyser avec {nom_ia}...")
 
     consigne = construire_consigne()
     analyses = 0
+    pannes_de_suite = 0
     for numero, article in enumerate(articles, start=1):
         if numero > 1:
             time.sleep(PAUSE_ENTRE_APPELS)
 
         try:
             resultat = appeler_ia(consigne, decrire_article(article), cle, SCHEMA_ANALYSE)
-        except urllib.error.HTTPError as erreur:
-            if erreur.code == 429:
+        except ERREURS_RESEAU as erreur:
+            # L'API n'a pas répondu normalement : ce n'est pas la faute de l'article,
+            # il sera réessayé plus tard sans compter d'essai raté.
+            code = getattr(erreur, "code", None)  # code HTTP (429, 500...) s'il y en a un
+            if code == 429:
                 # 429 = "Too Many Requests" : quota de l'offre gratuite atteint.
                 # On s'arrête proprement, les articles restants seront
                 # analysés au prochain lancement.
                 print("  Quota de l'API atteint (erreur 429) : arrêt, "
                       "on reprendra au prochain lancement.")
                 break
-            print(f"  [ERREUR {erreur.code}] {article['titre'][:60]}")
+            print(f"  [ERREUR {code or 'réseau'}] {article['titre'][:60]} : {erreur}")
+            pannes_de_suite += 1
+            if pannes_de_suite >= MAX_PANNES_DE_SUITE:
+                print(f"  {pannes_de_suite} pannes de suite : l'API a un problème, arrêt, "
+                      "on reprendra au prochain lancement.")
+                break
             continue
-        except (*ERREURS_RESEAU, KeyError, IndexError, TypeError,
-                json.JSONDecodeError) as erreur:
+        except (KeyError, IndexError, TypeError, json.JSONDecodeError) as erreur:
+            # L'API a répondu, mais pas au format attendu (réponse vide, bloquée...)
             print(f"  [ERREUR] {article['titre'][:60]} : {erreur}")
+            pannes_de_suite = 0
+            noter_essai_rate(connexion, article)
             continue
 
+        pannes_de_suite = 0
         propre = valider_resultat(resultat)
         if propre is None:
             print(f"  [RÉPONSE INVALIDE] {article['titre'][:60]}")
+            noter_essai_rate(connexion, article)
             continue
 
         connexion.execute(
@@ -279,9 +301,24 @@ def phase_2_ia(connexion):
         print(f"  [{propre['note']}/5] {article['titre'][:70]}")
 
     restants = connexion.execute(
-        "SELECT COUNT(*) FROM articles WHERE mots_cles != '' AND justification IS NULL"
+        "SELECT COUNT(*) FROM articles "
+        "WHERE mots_cles != '' AND justification IS NULL AND essais_ia < ?",
+        (MAX_ESSAIS_IA,),
     ).fetchone()[0]
-    print(f"Phase 2 : {analyses} article(s) analysé(s), {restants} en attente.")
+    abandonnes = connexion.execute(
+        "SELECT COUNT(*) FROM articles "
+        "WHERE mots_cles != '' AND justification IS NULL AND essais_ia >= ?",
+        (MAX_ESSAIS_IA,),
+    ).fetchone()[0]
+    print(f"Phase 2 : {analyses} article(s) analysé(s), {restants} en attente, "
+          f"{abandonnes} abandonné(s) après {MAX_ESSAIS_IA} essais.")
+
+
+def noter_essai_rate(connexion, article):
+    """Compte un essai raté pour cet article (voir MAX_ESSAIS_IA)."""
+    connexion.execute("UPDATE articles SET essais_ia = essais_ia + 1 WHERE id = ?",
+                      (article["id"],))
+    connexion.commit()
 
 
 # ---------- Programme principal ----------

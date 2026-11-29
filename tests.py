@@ -23,6 +23,7 @@ from unittest import mock
 import feedparser
 
 import alerte_discord
+import base
 import collecte
 import essentiel
 import favoris
@@ -164,6 +165,54 @@ class TestValidationIA(unittest.TestCase):
 
     def test_reponse_pas_un_dictionnaire(self):
         self.assertIsNone(tri.valider_resultat(["pas", "un", "objet"]))
+
+
+class TestEssaisIA(unittest.TestCase):
+    """Étape 2, phase 2 : un article ou une API en échec ne bloque pas la veille."""
+
+    def setUp(self):
+        # Base vide en mémoire, avec 5 articles gardés par le filtre et pas encore analysés
+        self.connexion = base.ouvrir_base(":memory:")
+        for numero in range(1, 6):
+            self.connexion.execute(
+                "INSERT INTO articles (titre, url, source, date_collecte, mots_cles) "
+                "VALUES (?, ?, 'Test', '2026-11-01', 'IA')",
+                (f"Article {numero}", f"https://exemple.test/{numero}"),
+            )
+        self.connexion.commit()
+
+    def tearDown(self):
+        self.connexion.close()
+
+    def lancer_phase_2(self, fausse_ia):
+        """Lance la phase 2 avec une fausse IA (sans internet, sans pause). Renvoie ses appels."""
+        with mock.patch("tri.choisir_ia", return_value=("Test", fausse_ia, "cle")), \
+             mock.patch("tri.time.sleep"), mock.patch("builtins.print"):
+            tri.phase_2_ia(self.connexion)
+        return fausse_ia.call_count
+
+    def test_article_abandonne_apres_trois_reponses_inutilisables(self):
+        # Avant, un article que l'IA n'arrive pas à analyser était renvoyé pour toujours
+        fausse_ia = mock.Mock(return_value={"resume": "", "note": "?"})
+        for _ in range(tri.MAX_ESSAIS_IA):
+            self.assertEqual(self.lancer_phase_2(fausse_ia), 5)
+            fausse_ia.reset_mock()
+        self.assertEqual(self.lancer_phase_2(fausse_ia), 0)  # plus aucun appel
+
+    def test_arret_apres_trois_pannes_de_suite(self):
+        # API en panne : on s'arrête au 3e échec au lieu d'insister sur les 5 articles
+        fausse_ia = mock.Mock(side_effect=urllib.error.URLError("injoignable"))
+        self.assertEqual(self.lancer_phase_2(fausse_ia), tri.MAX_PANNES_DE_SUITE)
+        # Une panne n'est pas la faute de l'article : aucun essai raté n'est compté
+        essais = self.connexion.execute("SELECT SUM(essais_ia) FROM articles").fetchone()[0]
+        self.assertEqual(essais, 0)
+
+    def test_reponse_correcte_enregistree(self):
+        fausse_ia = mock.Mock(return_value={"resume": "Un résumé.", "tags": ["LLM"], "note": 4,
+                                            "justification": "Utile."})
+        self.assertEqual(self.lancer_phase_2(fausse_ia), 5)
+        notes = [ligne["note"] for ligne in self.connexion.execute("SELECT note FROM articles")]
+        self.assertEqual(notes, [4, 4, 4, 4, 4])
 
 
 class TestExport(unittest.TestCase):

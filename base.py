@@ -19,12 +19,16 @@ from pathlib import Path
 FICHIER_BDD = Path(__file__).parent / "data" / "veille.db"
 
 
-def ouvrir_base():
-    """Ouvre la base (et la crée si besoin), puis renvoie la connexion."""
+def ouvrir_base(fichier=FICHIER_BDD):
+    """
+    Ouvre la base (et la crée si besoin), puis renvoie la connexion.
+    Les scripts n'indiquent pas de fichier : ils ouvrent tous data/veille.db.
+    Les tests donnent ":memory:" : une base vide, en mémoire, effacée à la fin du test.
+    """
     # Crée le dossier "data" s'il n'existe pas
-    FICHIER_BDD.parent.mkdir(exist_ok=True)
+    Path(fichier).parent.mkdir(exist_ok=True)
 
-    connexion = sqlite3.connect(FICHIER_BDD)
+    connexion = sqlite3.connect(fichier)
 
     # Permet d'écrire article["titre"] au lieu de article[1]
     connexion.row_factory = sqlite3.Row
@@ -46,6 +50,7 @@ def ouvrir_base():
             resume           TEXT,     -- résumé en français écrit par l'IA
             note             INTEGER,  -- 0 = hors sujet, 1 à 5 = pertinence
             justification    TEXT,     -- une phrase de l'IA : "pourquoi cette note ?"
+            essais_ia        INTEGER NOT NULL DEFAULT 0,  -- réponses inutilisables de l'IA
 
             -- Colonnes remplies par alerte_discord.py
             alerte_envoyee   INTEGER NOT NULL DEFAULT 0,  -- 1 = déjà envoyé sur Discord
@@ -78,6 +83,7 @@ def ouvrir_base():
     ajouter_colonne_si_absente(connexion, "articles", "discord_canal_id", "TEXT")
     ajouter_colonne_si_absente(connexion, "articles", "favori", "INTEGER NOT NULL DEFAULT 0")
     ajouter_colonne_si_absente(connexion, "articles", "discord_favori_message_id", "TEXT")
+    ajouter_colonne_si_absente(connexion, "articles", "essais_ia", "INTEGER NOT NULL DEFAULT 0")
 
     connexion.commit()
     return connexion
