@@ -27,7 +27,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 from base import ouvrir_base
-from reseau import ERREURS_RESEAU
+from reseau import ERREURS_RESEAU, lire_reponse
 
 
 # ---------- Réglages ----------
@@ -132,7 +132,7 @@ def envoyer_sur_discord(url_webhook, message):
     )
     try:
         with urllib.request.urlopen(requete, timeout=30) as reponse:
-            return json.load(reponse)
+            return json.loads(lire_reponse(reponse))
     except urllib.error.HTTPError as erreur:
         print(f"Erreur Discord {erreur.code} : {erreur.read().decode()[:200]}")
     except ERREURS_RESEAU as erreur:

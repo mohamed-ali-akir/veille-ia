@@ -89,7 +89,8 @@ class TestLiens(unittest.TestCase):
             {"link": "javascript:alert(1)", "title": "Article piégé"},
             {"link": "https://exemple.test/vrai", "title": "Vrai article"},
         ])
-        with mock.patch("feedparser.parse", return_value=flux):
+        with mock.patch("collecte.telecharger_flux", return_value=(b"", "")), \
+             mock.patch("feedparser.parse", return_value=flux):
             nouveaux = collecte.collecter_source(
                 connexion, {"nom": "Test", "url": "https://exemple.test/flux"}
             )
@@ -376,6 +377,29 @@ class TestReseau(unittest.TestCase):
                        http.client.RemoteDisconnected(), http.client.IncompleteRead(b""),
                        self.erreur_http(500)):
             self.assertIsInstance(erreur, reseau.ERREURS_RESEAU)
+
+    def test_reponse_trop_grosse_refusee(self):
+        # Un site piraté ou en panne pourrait envoyer une réponse énorme
+        with mock.patch.object(reseau, "TAILLE_MAX_REPONSE", 10):
+            self.assertEqual(reseau.lire_reponse(io.BytesIO(b"1234567890")), b"1234567890")
+            with self.assertRaises(reseau.ReponseTropGrosse):
+                reseau.lire_reponse(io.BytesIO(b"12345678901"))
+
+    def test_reponse_trop_grosse_pas_reessayee(self):
+        with mock.patch.object(reseau, "TAILLE_MAX_REPONSE", 10):
+            resultat, appels, _ = self.lire(self.reponse({"texte": "bien trop long"}))
+        self.assertIsInstance(resultat, reseau.ReponseTropGrosse)
+        self.assertEqual(appels, 1)
+
+    def test_flux_trop_gros_ignore(self):
+        # La source est comptée en erreur, la collecte continue avec les autres
+        fausse = mock.MagicMock()
+        fausse.__enter__.return_value = io.BytesIO(b"<rss>" + b"x" * 100)
+        with mock.patch.object(reseau, "TAILLE_MAX_REPONSE", 10), \
+             mock.patch("urllib.request.urlopen", return_value=fausse), \
+             mock.patch("builtins.print"):
+            self.assertEqual(collecte.telecharger_flux("https://exemple.test/flux"), (None, None))
+            self.assertIsNone(collecte.collecter_source(None, {"url": "https://exemple.test/flux"}))
 
     def test_discord_coupe_ne_plante_pas(self):
         # Avant, une connexion coupée faisait planter alerte_discord.py en plein envoi

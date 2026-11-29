@@ -30,15 +30,39 @@ ERREURS_RESEAU = (OSError, http.client.HTTPException)
 NOMBRE_ESSAIS = 3
 PAUSE_INITIALE = 2
 
+# Taille maximum d'une réponse : 5 Mo. Le plus gros flux RSS suivi fait environ 2 Mo,
+# une réponse de l'IA ou de Discord quelques kilo-octets. Sans limite, un site piraté
+# ou en panne pourrait envoyer des gigaoctets et remplir toute la mémoire.
+TAILLE_MAX_REPONSE = 5 * 1024 * 1024
+
+
+class ReponseTropGrosse(OSError):
+    """
+    La réponse dépasse TAILLE_MAX_REPONSE.
+    C'est une OSError : elle fait donc partie de ERREURS_RESEAU, et tous les
+    scripts la traitent déjà comme une panne réseau (ils ne plantent pas).
+    """
+
+
+def lire_reponse(reponse):
+    """Lit le contenu d'une réponse HTTP, sans jamais dépasser TAILLE_MAX_REPONSE."""
+    # On demande 1 octet de plus que la limite : si on le reçoit, la réponse est trop grosse
+    contenu = reponse.read(TAILLE_MAX_REPONSE + 1)
+    if len(contenu) > TAILLE_MAX_REPONSE:
+        raise ReponseTropGrosse(f"réponse de plus de {TAILLE_MAX_REPONSE // (1024 * 1024)} Mo")
+    return contenu
+
 
 def est_passagere(erreur):
     """
     Renvoie True si l'erreur vaut la peine de réessayer : panne du serveur (5xx)
     ou problème de connexion. Une erreur 4xx (requête refusée, quota 429...)
-    ne s'arrangera pas en réessayant tout de suite.
+    ne s'arrangera pas en réessayant tout de suite, une réponse trop grosse non plus.
     """
     if isinstance(erreur, urllib.error.HTTPError):
         return erreur.code >= 500
+    if isinstance(erreur, ReponseTropGrosse):
+        return False
     return isinstance(erreur, ERREURS_RESEAU)
 
 
@@ -52,7 +76,7 @@ def lire_json(requete, timeout, attendre=time.sleep):
     for essai in range(1, NOMBRE_ESSAIS + 1):
         try:
             with urllib.request.urlopen(requete, timeout=timeout) as reponse:
-                return json.load(reponse)
+                return json.loads(lire_reponse(reponse))
         except ERREURS_RESEAU as erreur:
             if essai == NOMBRE_ESSAIS or not est_passagere(erreur):
                 raise
