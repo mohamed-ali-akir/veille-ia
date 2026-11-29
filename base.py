@@ -89,6 +89,18 @@ def ouvrir_base(fichier=FICHIER_BDD):
     ajouter_colonne_si_absente(connexion, "articles", "discord_favori_message_id", "TEXT")
     ajouter_colonne_si_absente(connexion, "articles", "essais_ia", "INTEGER NOT NULL DEFAULT 0")
 
+    # INDEX : comme l'index à la fin d'un livre, il permet à SQLite de trouver des
+    # lignes sans relire toute la table. On en crée un pour les colonnes qui servent
+    # à chercher : la note (site, alertes, synthèse) et l'identifiant du message
+    # Discord (favoris.py retrouve l'article de chaque message).
+    # "IF NOT EXISTS" : les bases existantes le reçoivent à la première ouverture,
+    # ensuite cette ligne ne fait plus rien.
+    connexion.execute(
+        "CREATE INDEX IF NOT EXISTS index_articles_note ON articles (note)")
+    connexion.execute(
+        "CREATE INDEX IF NOT EXISTS index_articles_message_discord "
+        "ON articles (discord_message_id)")
+
     connexion.commit()
     return connexion
 

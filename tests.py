@@ -281,6 +281,15 @@ class TestBase(unittest.TestCase):
         base.ouvrir_base(self.fichier).close()
         self.assertEqual(self.fichier.read_bytes(), avant)
 
+    def test_index_utilise_pour_retrouver_un_message_discord(self):
+        # "EXPLAIN QUERY PLAN" demande à SQLite comment il va exécuter la requête
+        connexion = base.ouvrir_base(":memory:")
+        plan = connexion.execute(
+            "EXPLAIN QUERY PLAN SELECT titre FROM articles WHERE discord_message_id = '1'"
+        ).fetchone()
+        connexion.close()
+        self.assertIn("index_articles_message_discord", plan["detail"])
+
     def test_nom_de_colonne_piege_refuse(self):
         # Un nom de table ou de colonne est collé dans le SQL : on n'accepte qu'un nom simple
         connexion = base.ouvrir_base(":memory:")
