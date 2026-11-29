@@ -83,16 +83,12 @@ class TestLiens(unittest.TestCase):
         self.assertFalse(collecte.est_lien_web(None))
 
     def test_article_au_lien_piege_pas_enregistre(self):
-        connexion = sqlite3.connect(":memory:")
-        connexion.execute(
-            "CREATE TABLE articles (titre, url UNIQUE, source, categorie,"
-            " date_publication, date_collecte, description)"
-        )
+        connexion = base.ouvrir_base(":memory:")
         flux = mock.Mock(entries=[
             {"link": "javascript:alert(1)", "title": "Article piégé"},
             {"link": "https://exemple.test/vrai", "title": "Vrai article"},
         ])
-        with mock.patch("collecte.telecharger_flux", return_value=(b"", "")), \
+        with mock.patch("collecte.telecharger_flux", return_value=(b"", {})), \
              mock.patch("feedparser.parse", return_value=flux):
             nouveaux = collecte.collecter_source(
                 connexion, {"nom": "Test", "url": "https://exemple.test/flux"}
@@ -108,7 +104,7 @@ class TestDoublons(unittest.TestCase):
     def collecter(self, connexion, nom_source, articles):
         """Collecte un faux flux : articles = liste de couples (adresse, titre)."""
         flux = mock.Mock(entries=[{"link": url, "title": titre} for url, titre in articles])
-        with mock.patch("collecte.telecharger_flux", return_value=(b"", "")), \
+        with mock.patch("collecte.telecharger_flux", return_value=(b"", {})), \
              mock.patch("feedparser.parse", return_value=flux):
             return collecte.collecter_source(
                 connexion, {"nom": nom_source, "url": "https://exemple.test/flux"}
@@ -129,6 +125,45 @@ class TestDoublons(unittest.TestCase):
             ("https://autre.test/article", "Le même article"),
         ]), 1)
         connexion.close()
+
+
+class TestTelechargementConditionnel(unittest.TestCase):
+    """Étape 1 : un flux qui n'a pas changé n'est pas téléchargé une deuxième fois."""
+
+    FLUX = (b'<?xml version="1.0"?><rss version="2.0"><channel><title>Test</title>'
+            b'<item><title>Un article</title><link>https://exemple.test/a</link></item>'
+            b'</channel></rss>')
+
+    def reponse_flux(self):
+        """Fausse réponse 200 du site, avec ses étiquettes ETag et Last-Modified."""
+        lue = mock.Mock(headers={"Content-Type": "application/rss+xml", "ETag": '"v1"',
+                                 "Last-Modified": "Sat, 28 Nov 2026 10:00:00 GMT"})
+        lue.read = io.BytesIO(self.FLUX).read
+        fausse = mock.MagicMock()
+        fausse.__enter__.return_value = lue
+        return fausse
+
+    def test_flux_inchange_pas_retelecharge(self):
+        connexion = base.ouvrir_base(":memory:")
+        source = {"nom": "Test", "url": "https://exemple.test/flux"}
+        pas_modifie = urllib.error.HTTPError(source["url"], 304, "Not Modified", {}, io.BytesIO(b""))
+        with mock.patch("urllib.request.urlopen",
+                        side_effect=[self.reponse_flux(), pas_modifie]) as urlopen:
+            self.assertEqual(collecte.collecter_source(connexion, source), 1)
+            # 2e lancement : le site répond 304, ce n'est PAS une source en erreur
+            self.assertEqual(collecte.collecter_source(connexion, source), 0)
+        # La 2e requête a bien renvoyé au site les étiquettes reçues la 1re fois
+        requete = urlopen.call_args_list[1].args[0]
+        self.assertEqual(requete.get_header("If-none-match"), '"v1"')
+        self.assertEqual(requete.get_header("If-modified-since"), "Sat, 28 Nov 2026 10:00:00 GMT")
+        connexion.close()
+
+    def test_premier_telechargement_sans_etiquette(self):
+        with mock.patch("urllib.request.urlopen", return_value=self.reponse_flux()) as urlopen:
+            collecte.telecharger_flux("https://exemple.test/flux")
+        requete = urlopen.call_args.args[0]
+        self.assertIsNone(requete.get_header("If-none-match"))
+        self.assertIsNone(requete.get_header("If-modified-since"))
 
 
 class TestMotsCles(unittest.TestCase):
@@ -544,7 +579,9 @@ class TestReseau(unittest.TestCase):
              mock.patch("urllib.request.urlopen", return_value=fausse), \
              mock.patch("builtins.print"):
             self.assertEqual(collecte.telecharger_flux("https://exemple.test/flux"), (None, None))
-            self.assertIsNone(collecte.collecter_source(None, {"url": "https://exemple.test/flux"}))
+            connexion = base.ouvrir_base(":memory:")
+            self.assertIsNone(collecte.collecter_source(connexion, {"url": "https://exemple.test/flux"}))
+            connexion.close()
 
     def test_discord_coupe_ne_plante_pas(self):
         # Avant, une connexion coupée faisait planter alerte_discord.py en plein envoi

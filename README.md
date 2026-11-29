@@ -162,6 +162,7 @@ La veille tourne seule, sans personne pour la surveiller. Elle est donc conçue 
 - **Rien n'est perdu** : la base enregistre chaque article dès qu'il est traité, et le workflow sauvegarde ce qui a été fait même si une étape plante. Un article envoyé sur Discord est donc toujours marqué comme envoyé : il ne sera jamais renvoyé en double.
 - **Pas de conflit** : la veille et les favoris partagent le même groupe de concurrence, ils ne modifient jamais la base en même temps. Les données vont sur la branche `data`, où personne d'autre n'écrit : un commit poussé sur `main` pendant la veille ne la gêne plus.
 - **Pas d'essai sans fin** : un article que l'IA n'arrive pas à analyser est laissé de côté après 3 essais, et après 3 pannes de suite de l'API l'analyse s'arrête jusqu'au lancement suivant.
+- **Téléchargement conditionnel** : la collecte renvoie à chaque site les en-têtes `ETag` et `Last-Modified` reçus la fois précédente. Un flux qui n'a pas changé répond `304` sans être téléchargé à nouveau.
 - **Versions figées** des bibliothèques (`requirements.txt`), avec leurs empreintes SHA-256, mises à jour par Dependabot après passage des tests.
 
 ## Sécurité
