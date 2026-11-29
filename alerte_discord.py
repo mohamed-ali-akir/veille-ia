@@ -27,6 +27,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 from base import ouvrir_base
+from commun import URL_SITE, USER_AGENT, etoiles
 from reseau import ERREURS_RESEAU, lire_reponse
 
 
@@ -45,9 +46,6 @@ AGE_MAX_JOURS = 2
 # Pause (en secondes) entre deux messages : Discord limite le nombre
 # de messages qu'un webhook peut envoyer en peu de temps
 PAUSE_ENTRE_MESSAGES = 1
-
-# Adresse du site, ajoutée dans les messages
-URL_SITE = "https://mohamed-ali-akir.github.io/veille-ia/"
 
 # Couleur de la carte selon la note (format hexadécimal converti en nombre)
 COULEURS = {5: 0xE8590C, 4: 0x1C7ED6}
@@ -97,7 +95,6 @@ def creer_carte(article):
     Transforme un article en "carte" Discord (un embed).
     Aussi utilisée par favoris.py pour le salon #favoris.
     """
-    etoiles = "★" * article["note"] + "☆" * (5 - article["note"])
     return {
         "author": {"name": "Veille IA", "url": URL_SITE},
         "title": echapper_markdown(article["titre"], 250),
@@ -105,7 +102,7 @@ def creer_carte(article):
         "description": echapper_markdown(article["resume"] or "", 1000),
         "color": COULEURS.get(article["note"], 0x868E96),
         "fields": [
-            {"name": "Note", "value": etoiles, "inline": True},
+            {"name": "Note", "value": etoiles(article["note"]), "inline": True},
             {"name": "Source", "value": article["source"], "inline": True},
             {"name": "Tags", "value": article["tags"] or "-", "inline": True},
         ],
@@ -126,8 +123,7 @@ def envoyer_sur_discord(url_webhook, message):
         url_webhook + "?wait=true",
         data=json.dumps(message).encode("utf-8"),
         # Discord refuse les requêtes sans "User-Agent" (carte d'identité du programme)
-        headers={"Content-Type": "application/json",
-                 "User-Agent": "VeilleIA/1.0 (projet etudiant BTS SIO)"},
+        headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},
         method="POST",
     )
     try:
@@ -148,7 +144,7 @@ def supprimer_sur_discord(url_webhook, message_id):
     """
     requete = urllib.request.Request(
         f"{url_webhook}/messages/{message_id}",
-        headers={"User-Agent": "VeilleIA/1.0 (projet etudiant BTS SIO)"},
+        headers={"User-Agent": USER_AGENT},
         method="DELETE",
     )
     try:

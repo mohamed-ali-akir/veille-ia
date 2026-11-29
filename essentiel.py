@@ -24,8 +24,9 @@ import sys
 import urllib.error
 from datetime import datetime, timedelta, timezone
 
-from alerte_discord import URL_SITE, echapper_markdown, envoyer_sur_discord
+from alerte_discord import echapper_markdown, envoyer_sur_discord
 from base import ouvrir_base
+from commun import URL_SITE
 from ia import RAPPEL_DONNEES, choisir_ia, encadrer_donnees
 from reseau import ERREURS_RESEAU
 
