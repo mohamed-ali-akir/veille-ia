@@ -24,7 +24,7 @@ import sys
 import urllib.error
 from datetime import datetime, timedelta, timezone
 
-from alerte_discord import URL_SITE, envoyer_sur_discord
+from alerte_discord import URL_SITE, echapper_markdown, envoyer_sur_discord
 from base import ouvrir_base
 from ia import RAPPEL_DONNEES, choisir_ia, encadrer_donnees
 from reseau import ERREURS_RESEAU
@@ -171,10 +171,16 @@ def valider_essentiel(resultat, articles_par_id):
 
 def creer_message_discord(essentiel, debut, fin):
     """Transforme la synthèse en message Discord (une grande carte)."""
-    lignes = [essentiel["introduction"], ""]
+    # Les textes écrits par l'IA s'appuient sur des titres venus d'Internet : leurs
+    # caractères spéciaux sont neutralisés (voir echapper_markdown dans alerte_discord.py)
+    lignes = [echapper_markdown(essentiel["introduction"], 400), ""]
     for numero, point in enumerate(essentiel["points"], start=1):
+        texte = echapper_markdown(point["texte"], 400)
+        # Dans l'adresse, les parenthèses et les espaces sont encodés :
+        # sinon une ")" fermerait le lien trop tôt
+        adresse = point["url"].replace("(", "%28").replace(")", "%29").replace(" ", "%20")
         # [texte](adresse) = lien cliquable dans Discord
-        lignes.append(f"**{numero}.** {point['texte']} [→ {point['source']}]({point['url']})")
+        lignes.append(f"**{numero}.** {texte} [→ {point['source']}]({adresse})")
     return {
         "username": "Veille IA",
         "embeds": [{
