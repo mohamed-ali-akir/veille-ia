@@ -33,17 +33,27 @@ jobs:
     # Autorise le job à enregistrer (push) la base sur la branche data
     permissions:
       contents: write
+    # Transmis au job "site" : "true" si la sauvegarde a enregistré de nouvelles données
+    outputs:
+      change: ${{ steps.sauvegarde.outputs.change }}
     steps:
+      # Chaque action est désignée par l'identifiant complet de son commit (SHA), pas par
+      # une étiquette comme "v5" : une étiquette peut être déplacée vers un autre code
+      # (action piratée), un commit ne change jamais. La version est rappelée en commentaire,
+      # et Dependabot propose les mises à jour.
       - name: Récupérer le code du dépôt
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
 
-      - name: Récupérer la base (branche data)
+      # On récupère aussi les deux fichiers du site : si l'étape 3 plante avant de les
+      # refaire, la sauvegarde a quand même ses trois fichiers (les anciens du site, et la
+      # base à jour). Sans eux, la sauvegarde échouerait et le travail de la base serait perdu.
+      - name: Récupérer la base et les données du site (branche data)
         run: |
           git fetch --depth=1 origin +refs/heads/data:refs/remotes/origin/data
-          git restore --source=origin/data --worktree -- data/veille.db
+          git restore --source=origin/data --worktree -- data/veille.db docs/articles.json docs/flux.xml
 
       - name: Installer Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
           python-version: "3.12"
           cache: pip
@@ -86,19 +96,23 @@ jobs:
         run: python generer_site.py
 
       - name: "Bonus : alertes Discord"
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
         run: python alerte_discord.py
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
 
+      # Le script écrit "change=true" quand il a enregistré de nouvelles données
       - name: Sauvegarder la base et les données du site (branche data)
+        id: sauvegarde
         if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
         run: bash .github/sauvegarder-donnees.sh "Veille automatique du $(date -u +'%d/%m/%Y %Hh%M') UTC"
 
   # Publie le site avec les nouvelles données, même si une étape de la veille a planté
-  # (ce qui a été fait est sauvegardé, autant l'afficher).
+  # (ce qui a été fait est sauvegardé, autant l'afficher). Si rien n'a été sauvegardé
+  # (tests en échec, par exemple), le site ne changerait pas : on ne le republie pas.
   site:
     needs: veille
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.veille.outputs.change == 'true' }}
     permissions:
       contents: read
       pages: write

@@ -117,6 +117,8 @@
                 <strong>justifie sa note</strong> en une phrase (visible sous chaque article :
                 « Pourquoi 4/5 ? »). La réponse est <strong>vérifiée</strong> par le programme
                 avant d'être enregistrée : tags inconnus supprimés, note ramenée entre 0 et 5.
+                La consigne et le texte de l'article sont envoyés à l'IA séparément, pour
+                qu'un article ne puisse pas lui donner d'ordres.
             </li>
         </ol>
 
@@ -124,7 +126,8 @@
         <p>
             Les articles sont enregistrés dans une base <strong>SQLite</strong> (un simple
             fichier). L'adresse de chaque article est déclarée <code>UNIQUE</code> : un article
-            déjà connu est ignoré, donc il n'y a jamais de doublon. Toutes les requêtes SQL sont
+            déjà connu est ignoré. Un article que la même source republie à une autre adresse
+            est repéré grâce à son titre. Toutes les requêtes SQL sont
             <strong>paramétrées</strong>, ce qui protège contre l'injection SQL.
         </p>
 

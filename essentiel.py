@@ -24,9 +24,10 @@ import sys
 import urllib.error
 from datetime import datetime, timedelta, timezone
 
-from alerte_discord import URL_SITE, envoyer_sur_discord
+from alerte_discord import echapper_markdown, envoyer_sur_discord
 from base import ouvrir_base
-from ia import choisir_ia
+from commun import URL_SITE
+from ia import RAPPEL_DONNEES, choisir_ia, encadrer_donnees
 from reseau import ERREURS_RESEAU
 
 
@@ -91,26 +92,37 @@ def lire_articles(connexion, debut):
     ).fetchall()
 
 
-def construire_consigne(articles):
-    """Écrit la consigne envoyée à l'IA, avec la liste numérotée des articles."""
-    liste = "\n".join(
-        f"[{article['id']}] {article['titre']} ({article['source']}, "
-        f"note {article['note']}/5) : {article['resume']}"
-        for article in articles
-    )
+def construire_consigne():
+    """
+    Écrit la consigne envoyée à l'IA.
+    Elle ne contient AUCUN texte venu d'un article (voir lister_articles).
+    """
     return f"""Tu aides un étudiant en BTS SIO option SLAM (développement d'applications)
 à faire sa veille technologique sur l'intelligence artificielle.
 
-Voici les articles les plus importants des {JOURS} derniers jours, chacun avec son numéro entre crochets.
+Tu reçois les articles les plus importants des {JOURS} derniers jours, chacun avec son numéro entre crochets.
 Écris « L'essentiel de la semaine » et réponds UNIQUEMENT avec un objet JSON contenant :
 - "introduction" : une ou deux phrases en français sur la grande tendance de la semaine ;
 - "points" : exactement {NOMBRE_POINTS} objets, du plus important au moins important, avec :
     "texte" : une ou deux phrases en français qui expliquent le sujet et pourquoi il compte pour un développeur ;
     "id" : le numéro de l'article qui parle de ce sujet.
 Si plusieurs articles parlent du même sujet, fais-en un seul point.
-N'invente rien : utilise seulement les informations des articles ci-dessous.
+N'invente rien : utilise seulement les informations des articles fournis.
 
-{liste}"""
+{RAPPEL_DONNEES}"""
+
+
+def lister_articles(articles):
+    """
+    Prépare la liste numérotée des articles envoyée à l'IA, à part de la consigne.
+    Les titres viennent d'Internet : la liste est encadrée par des balises pour que
+    l'IA la lise comme un texte à analyser, pas comme des ordres.
+    """
+    return encadrer_donnees("\n".join(
+        f"[{article['id']}] {article['titre']} ({article['source']}, "
+        f"note {article['note']}/5) : {article['resume']}"
+        for article in articles
+    ))
 
 
 def valider_essentiel(resultat, articles_par_id):
@@ -160,10 +172,16 @@ def valider_essentiel(resultat, articles_par_id):
 
 def creer_message_discord(essentiel, debut, fin):
     """Transforme la synthèse en message Discord (une grande carte)."""
-    lignes = [essentiel["introduction"], ""]
+    # Les textes écrits par l'IA s'appuient sur des titres venus d'Internet : leurs
+    # caractères spéciaux sont neutralisés (voir echapper_markdown dans alerte_discord.py)
+    lignes = [echapper_markdown(essentiel["introduction"], 400), ""]
     for numero, point in enumerate(essentiel["points"], start=1):
+        texte = echapper_markdown(point["texte"], 400)
+        # Dans l'adresse, les parenthèses et les espaces sont encodés :
+        # sinon une ")" fermerait le lien trop tôt
+        adresse = point["url"].replace("(", "%28").replace(")", "%29").replace(" ", "%20")
         # [texte](adresse) = lien cliquable dans Discord
-        lignes.append(f"**{numero}.** {point['texte']} [→ {point['source']}]({point['url']})")
+        lignes.append(f"**{numero}.** {texte} [→ {point['source']}]({adresse})")
     return {
         "username": "Veille IA",
         "embeds": [{
@@ -203,7 +221,8 @@ def main():
 
     print(f"Synthèse de {len(articles)} articles avec {nom_ia}...")
     try:
-        resultat = appeler_ia(construire_consigne(articles), cle, SCHEMA_ESSENTIEL)
+        resultat = appeler_ia(construire_consigne(), lister_articles(articles), cle,
+                              SCHEMA_ESSENTIEL)
     except urllib.error.HTTPError as erreur:
         print(f"Erreur de l'API ({erreur.code}) : synthèse reportée au prochain lancement.")
         connexion.close()
