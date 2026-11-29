@@ -395,6 +395,40 @@ class TestFavoris(unittest.TestCase):
         self.assertEqual(ajouts, ["10"])
         self.assertEqual(retraits, ["11"])
 
+    def test_favori_enregistre_meme_si_le_suivant_plante(self):
+        # Base dans un fichier temporaire, avec 2 alertes déjà envoyées sur Discord
+        dossier = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(dossier.cleanup)
+        fichier = Path(dossier.name) / "veille.db"
+        connexion = base.ouvrir_base(fichier)
+        for numero in ("1", "2"):
+            connexion.execute(
+                "INSERT INTO articles (titre, url, source, date_collecte, note,"
+                " discord_message_id, discord_canal_id) "
+                "VALUES ('Titre', ?, 'Test', '2026-11-01', 4, ?, 'salon')",
+                (f"https://exemple.test/{numero}", numero))
+        connexion.commit()
+        connexion.close()
+
+        # J'ai mis ⭐ sous les 2 alertes ; la copie de la 1re part bien, la 2e fait planter le script
+        messages = [self.message("1", ["⭐"]), self.message("2", ["⭐"])]
+        secrets = {"DISCORD_BOT_TOKEN": "jeton", "DISCORD_WEBHOOK_FAVORIS": "https://exemple.test"}
+        with mock.patch.dict("os.environ", secrets), \
+             mock.patch("favoris.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)), \
+             mock.patch("favoris.lire_messages", return_value=messages), \
+             mock.patch("favoris.envoyer_sur_discord",
+                        side_effect=[{"id": "copie-1"}, RuntimeError("plantage")]), \
+             mock.patch("favoris.time.sleep"), \
+             self.assertRaises(RuntimeError):
+            favoris.main()
+
+        # Le 1er favori et l'identifiant de sa copie sont bien dans la base
+        connexion = base.ouvrir_base(fichier)
+        ligne = connexion.execute("SELECT favori, discord_favori_message_id FROM articles "
+                                  "WHERE discord_message_id = '1'").fetchone()
+        connexion.close()
+        self.assertEqual(tuple(ligne), (1, "copie-1"))
+
 
 class TestFluxRSS(unittest.TestCase):
     """Étape 3 : le flux RSS produit par la veille."""
