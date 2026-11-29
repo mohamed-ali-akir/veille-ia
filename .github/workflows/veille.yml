@@ -34,8 +34,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Chaque action est désignée par l'identifiant complet de son commit (SHA), pas par
+      # une étiquette comme "v5" : une étiquette peut être déplacée vers un autre code
+      # (action piratée), un commit ne change jamais. La version est rappelée en commentaire,
+      # et Dependabot propose les mises à jour.
       - name: Récupérer le code du dépôt
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
 
       - name: Récupérer la base (branche data)
         run: |
@@ -43,7 +47,7 @@ jobs:
           git restore --source=origin/data --worktree -- data/veille.db
 
       - name: Installer Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
           python-version: "3.12"
           cache: pip
