@@ -172,6 +172,9 @@ def main():
                     (copie["id"], message_id),
                 )
             time.sleep(PAUSE_ENTRE_MESSAGES)
+        # On enregistre après chaque favori : si le script plante au suivant, la copie
+        # déjà envoyée dans #favoris reste connue (sinon elle serait renvoyée en double)
+        connexion.commit()
 
     for message_id in retraits:
         connexion.execute("UPDATE articles SET favori = 0 WHERE discord_message_id = ?", (message_id,))
@@ -185,9 +188,9 @@ def main():
                 (message_id,),
             )
             time.sleep(PAUSE_ENTRE_MESSAGES)
+        connexion.commit()  # même raison : un retrait fait n'est jamais perdu
 
-    connexion.commit()
-    total = connexion.execute("SELECT COUNT(*) FROM articles WHERE favori = 1").fetchone()[0]
+    total =connexion.execute("SELECT COUNT(*) FROM articles WHERE favori = 1").fetchone()[0]
     print(f"Favoris : {len(ajouts)} ajouté(s), {len(retraits)} retiré(s), {total} au total.")
     connexion.close()
 
