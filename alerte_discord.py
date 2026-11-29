@@ -52,8 +52,31 @@ URL_SITE = "https://mohamed-ali-akir.github.io/veille-ia/"
 # Couleur de la carte selon la note (format hexadécimal converti en nombre)
 COULEURS = {5: 0xE8590C, 4: 0x1C7ED6}
 
+# Caractères qui ont un sens spécial dans un message Discord (le "Markdown") :
+# **gras**, _italique_, ~~barré~~, `code`, ||texte masqué||, > citation, # titre,
+# [texte](adresse) = lien dont l'adresse est cachée, <@123> = mention d'un membre.
+CARACTERES_MARKDOWN = "\\*_~`|>#[]<"
+
 
 # ---------- Fonctions ----------
+
+def echapper_markdown(texte, longueur_max):
+    """
+    Met une barre oblique inverse devant chaque caractère spécial de Discord, pour
+    qu'il s'affiche comme un simple caractère, et coupe le texte à longueur_max.
+    Le titre et le résumé viennent d'Internet : sans ça, un article piégé pourrait
+    afficher un lien trompeur, par exemple [Clique ici](https://site-pirate).
+    """
+    resultat = ""
+    for caractere in texte:
+        if caractere in CARACTERES_MARKDOWN:
+            caractere = "\\" + caractere
+        # On s'arrête AVANT de dépasser, pour ne jamais couper entre la barre et son caractère
+        if len(resultat) + len(caractere) > longueur_max:
+            break
+        resultat += caractere
+    return resultat
+
 
 def lire_articles_a_envoyer(connexion):
     """Renvoie les articles importants, récents et pas encore envoyés."""
@@ -77,9 +100,9 @@ def creer_carte(article):
     etoiles = "★" * article["note"] + "☆" * (5 - article["note"])
     return {
         "author": {"name": "Veille IA", "url": URL_SITE},
-        "title": article["titre"][:250],
+        "title": echapper_markdown(article["titre"], 250),
         "url": article["url"],
-        "description": (article["resume"] or "")[:1000],
+        "description": echapper_markdown(article["resume"] or "", 1000),
         "color": COULEURS.get(article["note"], 0x868E96),
         "fields": [
             {"name": "Note", "value": etoiles, "inline": True},
@@ -96,6 +119,9 @@ def envoyer_sur_discord(url_webhook, message):
     (dont son identifiant). Renvoie ce message, ou None en cas d'erreur.
     Aussi utilisée par essentiel.py et favoris.py.
     """
+    # "allowed_mentions" vide = aucune mention autorisée : même si un titre contient
+    # "@everyone" ou la mention d'un membre, Discord ne prévient (ne "ping") personne.
+    message = {**message, "allowed_mentions": {"parse": []}}
     requete = urllib.request.Request(
         url_webhook + "?wait=true",
         data=json.dumps(message).encode("utf-8"),

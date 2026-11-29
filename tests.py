@@ -17,6 +17,7 @@ import json
 import sqlite3
 import unittest
 import urllib.error
+from datetime import datetime
 from unittest import mock
 
 import feedparser
@@ -332,6 +333,46 @@ class TestReseau(unittest.TestCase):
         with mock.patch("urllib.request.urlopen", side_effect=http.client.RemoteDisconnected()):
             self.assertIsNone(alerte_discord.envoyer_sur_discord("https://exemple.test", {}))
             self.assertFalse(alerte_discord.supprimer_sur_discord("https://exemple.test", "1"))
+
+
+class TestDiscordSecurite(unittest.TestCase):
+    """Sécurité : un titre ou un résumé piégé ne doit rien déclencher sur Discord."""
+
+    def test_aucune_mention_autorisee(self):
+        # Même si le texte contient "@everyone", Discord ne doit prévenir personne
+        reponse = TestReseau.reponse({"id": "1"})
+        with mock.patch("urllib.request.urlopen", return_value=reponse) as urlopen:
+            alerte_discord.envoyer_sur_discord("https://exemple.test", {"content": "@everyone"})
+        envoye = json.loads(urlopen.call_args.args[0].data)
+        self.assertEqual(envoye["allowed_mentions"], {"parse": []})
+
+    def test_lien_trompeur_neutralise(self):
+        # [texte](adresse) cacherait la vraie adresse : les crochets sont neutralisés
+        carte = alerte_discord.creer_carte({
+            "titre": "[Clique ici](https://pirate.test)", "url": "https://exemple.test/a",
+            "resume": "**Urgent** <@123> ||secret||", "note": 4, "source": "Test", "tags": "LLM",
+        })
+        self.assertEqual(carte["title"], "\\[Clique ici\\](https://pirate.test)")
+        self.assertEqual(carte["description"], "\\*\\*Urgent\\*\\* \\<@123\\> \\|\\|secret\\|\\|")
+
+    def test_texte_normal_inchange(self):
+        self.assertEqual(alerte_discord.echapper_markdown("GPT-5 (aperçu) : 3 nouveautés !", 250),
+                         "GPT-5 (aperçu) : 3 nouveautés !")
+
+    def test_longueur_maximale_respectee(self):
+        # 500 étoiles : chacune devient "\*" (2 caractères), et on ne coupe jamais au milieu
+        resultat = alerte_discord.echapper_markdown("*" * 500, 251)
+        self.assertEqual(resultat, "\\*" * 125)
+
+    def test_synthese_de_la_semaine_neutralisee(self):
+        synthese = {"introduction": "Semaine **chargée**.", "points": [
+            {"texte": "[Clique](https://pirate.test)", "source": "Test",
+             "url": "https://exemple.test/a_(b)"}]}
+        jour = datetime(2026, 11, 1)
+        description = essentiel.creer_message_discord(synthese, jour, jour)["embeds"][0]["description"]
+        self.assertIn("Semaine \\*\\*chargée\\*\\*.", description)
+        self.assertIn("\\[Clique\\](https://pirate.test) [→ Test](https://exemple.test/a_%28b%29)",
+                      description)
 
 
 class TestInjectionDeConsignes(unittest.TestCase):
