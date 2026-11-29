@@ -17,8 +17,8 @@ Pour le lancer :  py collecte.py   (Windows)
 
 import html
 import re
-import socket
 import time
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -27,6 +27,7 @@ import feedparser  # bibliothèque qui sait lire les flux RSS
 import yaml        # bibliothèque qui sait lire le fichier sources.yml
 
 from base import ouvrir_base  # notre module partagé (base.py)
+from reseau import ERREURS_RESEAU, lire_reponse
 
 
 # ---------- Réglages ----------
@@ -49,7 +50,7 @@ PAUSE_ENTRE_SOURCES = 1
 
 # Temps maximum (en secondes) pour attendre la réponse d'un site.
 # Sans ça, un site en panne pourrait bloquer le script indéfiniment.
-socket.setdefaulttimeout(20)
+DELAI_MAX = 20
 
 
 # ---------- Fonctions ----------
@@ -103,12 +104,36 @@ def est_lien_web(url):
     return morceaux.scheme in ("http", "https") and bool(morceaux.netloc)
 
 
+def telecharger_flux(url):
+    """
+    Télécharge un flux RSS. Renvoie (contenu, type de contenu), ou (None, None)
+    si le site ne répond pas ou si sa réponse est trop grosse.
+    On télécharge nous-mêmes, au lieu de laisser faire feedparser, pour limiter
+    la taille de la réponse (voir TAILLE_MAX_REPONSE dans reseau.py).
+    """
+    requete = urllib.request.Request(url, headers={
+        "User-Agent": USER_AGENT,
+        # Ce qu'on accepte de recevoir : un flux Atom ou RSS (les deux sont du XML)
+        "Accept": "application/atom+xml, application/rss+xml, application/xml;q=0.9, */*;q=0.1",
+    })
+    try:
+        with urllib.request.urlopen(requete, timeout=DELAI_MAX) as reponse:
+            return lire_reponse(reponse), reponse.headers.get("Content-Type", "")
+    except ERREURS_RESEAU as erreur:
+        print(f"  Téléchargement impossible : {erreur}")
+        return None, None
+
+
 def collecter_source(connexion, source):
     """
     Télécharge le flux d'une source et enregistre ses nouveaux articles.
     Renvoie le nombre de nouveaux articles, ou None en cas d'erreur.
     """
-    flux = feedparser.parse(source["url"], agent=USER_AGENT)
+    contenu, type_contenu = telecharger_flux(source["url"])
+    if contenu is None:
+        return None
+    # "content-type" donne à feedparser l'encodage annoncé par le site (UTF-8...)
+    flux = feedparser.parse(contenu, response_headers={"content-type": type_contenu})
 
     # Si le flux n'a renvoyé aucun article, c'est qu'il y a un problème
     if not flux.entries:

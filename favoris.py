@@ -33,7 +33,7 @@ from datetime import datetime, timedelta, timezone
 from alerte_discord import (PAUSE_ENTRE_MESSAGES, creer_carte, envoyer_sur_discord,
                             supprimer_sur_discord)
 from base import ouvrir_base
-from reseau import ERREURS_RESEAU
+from reseau import ERREURS_RESEAU, lire_reponse
 
 
 # ---------- Réglages ----------
@@ -73,7 +73,7 @@ def lire_messages(canal_id, jeton):
             "User-Agent": USER_AGENT_BOT,
         })
         with urllib.request.urlopen(requete, timeout=30) as reponse:
-            page = json.load(reponse)
+            page = json.loads(lire_reponse(reponse))
 
         for message in page:
             if datetime.fromisoformat(message["timestamp"]) < limite:
