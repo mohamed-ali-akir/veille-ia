@@ -27,6 +27,7 @@ import feedparser  # bibliothèque qui sait lire les flux RSS
 import yaml        # bibliothèque qui sait lire le fichier sources.yml
 
 from base import ouvrir_base  # notre module partagé (base.py)
+from commun import USER_AGENT
 from reseau import ERREURS_RESEAU, lire_reponse
 
 
@@ -34,10 +35,6 @@ from reseau import ERREURS_RESEAU, lire_reponse
 
 # Fichier qui contient la liste des sources
 FICHIER_SOURCES = Path(__file__).parent / "sources.yml"
-
-# "Carte d'identité" envoyée aux sites. Certains sites, comme Reddit,
-# refusent les programmes qui ne se présentent pas.
-USER_AGENT = "VeilleIA/1.0 (projet etudiant BTS SIO)"
 
 # On ignore les articles publiés il y a plus de X jours.
 # Sans cette limite, certains flux (OpenAI, Hugging Face) envoient

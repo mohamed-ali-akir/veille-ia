@@ -27,6 +27,7 @@ import feedparser
 import alerte_discord
 import base
 import collecte
+import commun
 import essentiel
 import favoris
 import generer_site
@@ -255,6 +256,9 @@ class TestExport(unittest.TestCase):
 
     def test_en_liste_vide(self):
         self.assertEqual(generer_site.en_liste(None), [])
+
+    def test_note_en_etoiles(self):
+        self.assertEqual(commun.etoiles(4), "★★★★☆")
 
     def test_statistiques(self):
         connexion = base.ouvrir_base(":memory:")

@@ -25,14 +25,13 @@ from email.utils import format_datetime  # format de date imposé par le RSS
 from pathlib import Path
 
 from base import ouvrir_base
+from commun import URL_SITE, etoiles
 
 
 # ---------- Réglages ----------
 
 FICHIER_JSON = Path(__file__).parent / "docs" / "articles.json"
 FICHIER_FLUX = Path(__file__).parent / "docs" / "flux.xml"
-
-URL_SITE = "https://mohamed-ali-akir.github.io/veille-ia/"
 
 # Le flux RSS contient seulement les articles importants, les plus récents
 NOTE_MINIMALE_FLUX = 4
@@ -129,7 +128,6 @@ def creer_flux_rss(articles):
 
     importants = [article for article in articles if article["note"] >= NOTE_MINIMALE_FLUX]
     for article in importants[:NOMBRE_ARTICLES_FLUX]:
-        etoiles = "★" * article["note"] + "☆" * (5 - article["note"])
         item = ET.SubElement(canal, "item")
         ET.SubElement(item, "title").text = article["titre"]
         ET.SubElement(item, "link").text = article["url"]
@@ -138,7 +136,7 @@ def creer_flux_rss(articles):
         ET.SubElement(item, "pubDate").text = format_datetime(
             datetime.fromisoformat(article["date"]))
         ET.SubElement(item, "description").text = (
-            f"{article['resume']}\n\n{etoiles} · {article['source']}")
+            f"{article['resume']}\n\n{etoiles(article['note'])} · {article['source']}")
         for tag in article["tags"]:
             ET.SubElement(item, "category").text = tag
 
