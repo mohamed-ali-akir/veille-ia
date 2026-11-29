@@ -12,11 +12,15 @@ modifie ici et tous les scripts en profitent.
 =============================================================
 """
 
+import re
 import sqlite3
 from pathlib import Path
 
 # Fichier de la base de données (créé automatiquement)
 FICHIER_BDD = Path(__file__).parent / "data" / "veille.db"
+
+# Seuls types acceptés quand la migration ajoute une colonne (voir ajouter_colonne_si_absente)
+TYPES_AUTORISES = ("TEXT", "INTEGER NOT NULL DEFAULT 0")
 
 
 def ouvrir_base(fichier=FICHIER_BDD):
@@ -91,6 +95,17 @@ def ouvrir_base(fichier=FICHIER_BDD):
 
 def ajouter_colonne_si_absente(connexion, table, colonne, type_sql):
     """Ajoute une colonne à une table, seulement si elle n'existe pas encore."""
+    # Un nom de table ou de colonne ne peut pas être passé avec "?" comme une valeur :
+    # il est collé dans le texte de la requête. Ces noms sont écrits dans le code
+    # ci-dessus, mais on vérifie quand même leur forme (lettres minuscules, chiffres
+    # et "_") : même si un jour un nom venait d'ailleurs, il ne pourrait pas
+    # glisser du SQL dans la requête (injection SQL).
+    for nom in (table, colonne):
+        if not re.fullmatch("[a-z_][a-z0-9_]*", nom):
+            raise ValueError(f"Nom de table ou de colonne refusé : {nom!r}")
+    if type_sql not in TYPES_AUTORISES:
+        raise ValueError(f"Type de colonne refusé : {type_sql!r}")
+
     # PRAGMA table_info renvoie une ligne par colonne de la table
     colonnes = [ligne["name"] for ligne in connexion.execute(f"PRAGMA table_info({table})")]
     if colonne not in colonnes:

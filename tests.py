@@ -15,9 +15,11 @@ import http.client
 import io
 import json
 import sqlite3
+import tempfile
 import unittest
 import urllib.error
 from datetime import datetime
+from pathlib import Path
 from unittest import mock
 
 import feedparser
@@ -224,6 +226,73 @@ class TestExport(unittest.TestCase):
 
     def test_en_liste_vide(self):
         self.assertEqual(generer_site.en_liste(None), [])
+
+    def test_statistiques(self):
+        connexion = base.ouvrir_base(":memory:")
+        lignes = [("a", "IA", "Résumé.", 4),   # gardé, analysé, affiché
+                  ("b", "IA", "Résumé.", 0),   # gardé, analysé, jugé hors sujet par l'IA
+                  ("c", "IA", None, None),     # gardé, pas encore analysé
+                  ("d", "", None, 0)]          # écarté par le filtre de mots-clés
+        for url, mots_cles, resume, note in lignes:
+            connexion.execute(
+                "INSERT INTO articles (titre, url, source, date_collecte, mots_cles, resume, note) "
+                "VALUES ('Titre', ?, 'Test', '2026-11-01', ?, ?, ?)", (url, mots_cles, resume, note))
+        self.assertEqual(generer_site.lire_statistiques(connexion),
+                         {"collectes": 4, "gardes_mots_cles": 3, "analyses_ia": 2, "affiches": 1})
+        connexion.close()
+
+
+class TestBase(unittest.TestCase):
+    """La base SQLite : migration des anciennes bases et noms de colonnes sûrs."""
+
+    def setUp(self):
+        # Dossier temporaire, supprimé à la fin de chaque test
+        dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(dossier.cleanup)
+        self.fichier = Path(dossier.name) / "veille.db"
+
+    def test_ancienne_base_mise_a_jour_sans_perte(self):
+        # Une base créée par une ancienne version du projet : il lui manque des colonnes
+        ancienne = sqlite3.connect(self.fichier)
+        ancienne.execute(
+            "CREATE TABLE articles (id INTEGER PRIMARY KEY AUTOINCREMENT, titre TEXT NOT NULL,"
+            " url TEXT NOT NULL UNIQUE, source TEXT NOT NULL, categorie TEXT, date_publication TEXT,"
+            " date_collecte TEXT NOT NULL, description TEXT, mots_cles TEXT, tags TEXT, resume TEXT,"
+            " note INTEGER, alerte_envoyee INTEGER NOT NULL DEFAULT 0)")
+        ancienne.execute("INSERT INTO articles (titre, url, source, date_collecte) "
+                         "VALUES ('Ancien article', 'https://exemple.test/a', 'Test', '2026-10-01')")
+        ancienne.commit()
+        ancienne.close()
+
+        with mock.patch("builtins.print"):
+            connexion = base.ouvrir_base(self.fichier)
+        article = connexion.execute("SELECT * FROM articles").fetchone()
+        connexion.close()
+        self.assertEqual(article["titre"], "Ancien article")  # rien n'est perdu
+        self.assertEqual(article["favori"], 0)                # colonnes ajoutées, valeur par défaut
+        self.assertEqual(article["essais_ia"], 0)
+        self.assertIsNone(article["justification"])
+
+    def test_ouvrir_la_base_sans_rien_changer_ne_modifie_pas_le_fichier(self):
+        # favoris.yml compare l'empreinte du fichier pour savoir si les favoris ont changé :
+        # ouvrir la base ne doit donc pas la modifier (sauf la toute première fois)
+        base.ouvrir_base(self.fichier).close()
+        avant = self.fichier.read_bytes()
+        base.ouvrir_base(self.fichier).close()
+        self.assertEqual(self.fichier.read_bytes(), avant)
+
+    def test_nom_de_colonne_piege_refuse(self):
+        # Un nom de table ou de colonne est collé dans le SQL : on n'accepte qu'un nom simple
+        connexion = base.ouvrir_base(":memory:")
+        pieges = [("articles; DROP TABLE articles", "x", "TEXT"),
+                  ("articles", "x TEXT; DROP TABLE articles; --", "TEXT"),
+                  ("articles", "x", "TEXT; DROP TABLE articles")]
+        for table, colonne, type_sql in pieges:
+            with self.assertRaises(ValueError):
+                base.ajouter_colonne_si_absente(connexion, table, colonne, type_sql)
+        # La table est toujours là
+        self.assertEqual(connexion.execute("SELECT COUNT(*) FROM articles").fetchone()[0], 0)
+        connexion.close()
 
 
 class TestEssentiel(unittest.TestCase):
