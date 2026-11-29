@@ -190,7 +190,7 @@ def main():
             time.sleep(PAUSE_ENTRE_MESSAGES)
         connexion.commit()  # même raison : un retrait fait n'est jamais perdu
 
-    total =connexion.execute("SELECT COUNT(*) FROM articles WHERE favori = 1").fetchone()[0]
+    total = connexion.execute("SELECT COUNT(*) FROM articles WHERE favori = 1").fetchone()[0]
     print(f"Favoris : {len(ajouts)} ajouté(s), {len(retraits)} retiré(s), {total} au total.")
     connexion.close()
 
