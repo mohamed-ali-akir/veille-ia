@@ -20,29 +20,55 @@ on:
   # Bouton "Run workflow" pour une mise à jour immédiate (démo)
   workflow_dispatch:
 
-# Même groupe que la veille principale : les deux workflows ne tournent
-# jamais en même temps, donc ne modifient jamais veille.db en même temps
+# Groupe à part : dans le groupe de la veille, GitHub ne garde qu'un seul
+# lancement en attente, et un favori pouvait prendre la place d'une veille
+# en attente (veille annulée). Les deux ne modifient pourtant jamais
+# veille.db en même temps : la première étape ci-dessous laisse passer la veille,
+# et la veille attend la fin d'un favori déjà commencé.
 concurrency:
-  group: veille
+  group: favoris
 
 jobs:
   favoris:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # Lecture de la liste des lancements (pour savoir si une veille tourne)
+      actions: read
     outputs:
       change: ${{ steps.sauvegarde.outputs.change }}
     steps:
+      # Une veille en attente ou en cours va réécrire toute la base (et elle lit
+      # elle-même les réactions ⭐) : les favoris ne font rien et passeront la fois suivante.
+      # Si GitHub ne répond pas, cette étape échoue et rien n'est fait : c'est plus sûr
+      # que de risquer d'écrire en même temps que la veille.
+      - name: Vérifier qu'aucune veille ne tourne
+        id: verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          veilles="$(gh run list --workflow veille.yml --limit 20 --json status --jq '[.[] | select(.status != "completed")] | length')"
+          if [ "$veilles" = "0" ]; then
+            echo "libre=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Une veille est en attente ou en cours : favoris remis au prochain passage."
+            echo "libre=false" >> "$GITHUB_OUTPUT"
+          fi
+
       # Actions désignées par leur commit (SHA) et non par une étiquette : voir veille.yml
       - name: Récupérer le code du dépôt
+        if: ${{ steps.verification.outputs.libre == 'true' }}
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
 
       - name: Récupérer la base (branche data)
+        if: ${{ steps.verification.outputs.libre == 'true' }}
         run: |
           git fetch --depth=1 origin +refs/heads/data:refs/remotes/origin/data
           git restore --source=origin/data --worktree -- data/veille.db docs/articles.json docs/flux.xml
 
       - name: Installer Python
+        if: ${{ steps.verification.outputs.libre == 'true' }}
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
           python-version: "3.12"
@@ -50,6 +76,7 @@ jobs:
       # favoris.py et generer_site.py n'utilisent que des bibliothèques
       # intégrées à Python : pas besoin de "pip install"
       - name: Lire les réactions ⭐ sur Discord
+        if: ${{ steps.verification.outputs.libre == 'true' }}
         run: python favoris.py
         env:
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
@@ -58,9 +85,12 @@ jobs:
       # "!cancelled()" : cette étape tourne même si favoris.py a planté en cours de route.
       # Il enregistre la base après chaque favori : ce qui a déjà été fait (copie envoyée
       # dans #favoris) doit être sauvegardé, sinon ce serait refait en double.
+      # Le second argument du script de sauvegarde est la version de la branche data lue
+      # au départ : si elle a changé entre-temps, la sauvegarde est refusée au lieu
+      # d'écraser le travail plus récent avec une base périmée.
       - name: Sauvegarder si les favoris ont changé
         id: sauvegarde
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.verification.outputs.libre == 'true' }}
         run: |
           # Même empreinte que la base de la branche data = favoris inchangés
           if [ "$(git hash-object data/veille.db)" = "$(git rev-parse origin/data:data/veille.db)" ]; then
@@ -68,7 +98,7 @@ jobs:
             echo "change=false" >> "$GITHUB_OUTPUT"
           else
             python generer_site.py
-            bash .github/sauvegarder-donnees.sh "Favoris mis à jour depuis Discord"
+            bash .github/sauvegarder-donnees.sh "Favoris mis à jour depuis Discord" "$(git rev-parse origin/data)"
           fi
 
   # Republie le site seulement si les favoris ont changé

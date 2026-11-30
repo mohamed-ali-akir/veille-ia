@@ -13,7 +13,7 @@ du point de vue d'un développeur. Réalisé dans le cadre du **BTS SIO option S
 
 ## Ce que ça fait
 
-- **Collecte** : chaque jour, le programme récupère les articles de 16 sources (flux RSS).
+- **Collecte** : chaque jour, le programme récupère les articles de 14 sources (flux RSS).
 - **Tri** : il garde ceux qui parlent d'IA, puis les fait résumer en français et noter de 0 à 5 par une IA (Google Gemini), qui justifie sa note.
 - **Stockage** : tout est enregistré dans une base SQLite.
 - **Site** : les articles sont publiés sur un site avec **recherche instantanée**, filtres (source, période, note, tag) et onglet « Favoris ».
@@ -77,7 +77,7 @@ si un test échoue, la veille ne tourne pas.
 
 ```mermaid
 flowchart LR
-    A[sources.yml<br/>16 flux RSS] --> B[collecte.py<br/>1. Récupérer]
+    A[sources.yml<br/>14 flux RSS] --> B[collecte.py<br/>1. Récupérer]
     B --> DB[(data/veille.db<br/>SQLite)]
     DB --> C[tri.py<br/>2. Trier]
     K[mots_cles.yml] --> C
@@ -160,7 +160,7 @@ La veille tourne seule, sans personne pour la surveiller. Elle est donc conçue 
 
 - **Pannes réseau** : toutes les erreurs possibles (site injoignable, délai dépassé, connexion coupée, réponse tronquée) sont regroupées dans `reseau.py`. Une panne passagère de l'API d'IA (erreur 5xx, connexion coupée) est réessayée 3 fois, avec une pause qui double à chaque essai. Une source ou un message Discord en échec n'arrête jamais le reste.
 - **Rien n'est perdu** : la base enregistre chaque article dès qu'il est traité, et le workflow sauvegarde ce qui a été fait même si une étape plante. Un article envoyé sur Discord est donc toujours marqué comme envoyé : il ne sera jamais renvoyé en double.
-- **Pas de conflit** : la veille et les favoris partagent le même groupe de concurrence, ils ne modifient jamais la base en même temps. Les données vont sur la branche `data`, où personne d'autre n'écrit : un commit poussé sur `main` pendant la veille ne la gêne plus.
+- **Pas de conflit** : la veille et les favoris ne modifient jamais la base en même temps. La veille attend la fin des favoris déjà commencés, et les favoris ne font rien tant qu'une veille est en attente ou en cours. Chacun a son groupe de concurrence, pour qu'un favori lancé toutes les 5 minutes ne prenne jamais la place d'une veille en attente. Les données vont sur la branche `data`, où personne d'autre n'écrit : un commit poussé sur `main` pendant la veille ne la gêne plus.
 - **Pas d'essai sans fin** : un article que l'IA n'arrive pas à analyser est laissé de côté après 3 essais, et après 3 pannes de suite de l'API l'analyse s'arrête jusqu'au lancement suivant.
 - **Téléchargement conditionnel** : la collecte renvoie à chaque site les en-têtes `ETag` et `Last-Modified` reçus la fois précédente. Un flux qui n'a pas changé répond `304` sans être téléchargé à nouveau.
 - **Versions figées** des bibliothèques (`requirements.txt`), avec leurs empreintes SHA-256, mises à jour par Dependabot après passage des tests.
@@ -203,7 +203,8 @@ Ouvre `sources.yml` et ajoute un bloc :
 
 - Les résumés et les notes sont écrits par une IA : ils peuvent être faux. Chaque article garde le lien vers l'original et la justification de sa note, pour vérifier.
 - L'offre gratuite de Gemini limite le débit : 50 articles analysés au maximum par lancement, les autres attendent le suivant.
-- Une source qui ne répond plus (Reddit, par exemple, refuse souvent les robots) est seulement signalée dans le journal du workflow : rien ne me prévient.
+- Une source qui ne répond plus est seulement signalée dans le journal du workflow : rien ne me prévient.
+- Reddit est désactivé dans `sources.yml` : ses flux répondent 404 ou 429 aux serveurs de GitHub, car il refuse les robots sans compte. Les communautés ne sont donc représentées que par Hacker News.
 - Le site télécharge tous les articles dans un seul fichier (`articles.json`), même s'il n'en affiche que 30 à la fois. Ce fichier grossit avec le temps : il n'y a pas encore d'archivage des anciens articles.
 - Un même sujet traité par deux sources apparaît deux fois : les doublons ne sont repérés qu'à l'intérieur d'une même source (même adresse ou même titre).
 - Les favoris arrivent sur le site avec quelques minutes de retard (les réactions sont lues toutes les 5 minutes), et toute réaction ⭐ dans le salon compte, quel que soit son auteur.
