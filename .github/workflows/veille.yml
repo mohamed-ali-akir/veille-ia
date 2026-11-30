@@ -23,20 +23,51 @@ on:
   # Ajoute un bouton "Run workflow" pour lancer la veille à la main (démo)
   workflow_dispatch:
 
-# Empêche deux veilles de tourner en même temps
+# Empêche deux veilles de tourner en même temps.
+# Les favoris ont leur propre groupe : dans un groupe partagé, GitHub ne garde
+# qu'un seul lancement en attente, et un favori lancé toutes les 5 minutes
+# pouvait prendre la place d'une veille en attente (veille annulée).
+# Ils ne modifient pourtant jamais la base en même temps : voir la première étape.
 concurrency:
   group: veille
 
 jobs:
   veille:
     runs-on: ubuntu-latest
-    # Autorise le job à enregistrer (push) la base sur la branche data
     permissions:
+      # Autorise le job à enregistrer (push) la base sur la branche data
       contents: write
+      # Autorise la lecture de la liste des lancements (pour attendre les favoris)
+      actions: read
     # Transmis au job "site" : "true" si la sauvegarde a enregistré de nouvelles données
     outputs:
       change: ${{ steps.sauvegarde.outputs.change }}
     steps:
+      # Un favori déjà commencé finit son travail avant que la veille lise la base.
+      # Ensuite, tant que la veille tourne, favoris.yml voit qu'elle est en cours
+      # et ne fait rien : les deux n'écrivent jamais sur la branche data en même temps.
+      # Si GitHub ne répond pas, on réessaie ; au bout de 15 minutes, la veille
+      # s'arrête sans avoir rien modifié (la suivante passera 12 heures plus tard).
+      - name: Attendre la fin des favoris en cours
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for essai in $(seq 1 60); do
+            if en_cours="$(gh run list --workflow favoris.yml --limit 20 --json status --jq '[.[] | select(.status == "in_progress")] | length')"; then
+              if [ "$en_cours" = "0" ]; then
+                echo "Aucun favori en cours : la veille peut commencer."
+                exit 0
+              fi
+              echo "Favoris en cours ($en_cours) : on attend qu'ils finissent..."
+            else
+              echo "GitHub ne répond pas : nouvel essai dans 15 s..."
+            fi
+            sleep 15
+          done
+          echo "::error::Des favoris tournent encore après 15 minutes : veille arrêtée, rien n'a été modifié."
+          exit 1
+
       # Chaque action est désignée par l'identifiant complet de son commit (SHA), pas par
       # une étiquette comme "v5" : une étiquette peut être déplacée vers un autre code
       # (action piratée), un commit ne change jamais. La version est rappelée en commentaire,
