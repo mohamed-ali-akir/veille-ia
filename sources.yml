@@ -66,13 +66,18 @@ sources:
     categorie: Développement
 
   # ---------- Communautés ----------
-  - nom: Reddit r/LocalLLaMA
-    url: https://www.reddit.com/r/LocalLLaMA/.rss
-    categorie: Communauté
-
-  - nom: Reddit r/MachineLearning
-    url: https://www.reddit.com/r/MachineLearning/.rss
-    categorie: Communauté
+  # Reddit désactivé : depuis les serveurs de GitHub, ses flux répondent
+  # 404 (Not Found) ou 429 (trop de requêtes) à chaque veille. Reddit
+  # n'accepte plus les robots sans compte, et contourner son blocage
+  # irait contre ses règles. Les blocs restent là pour les réactiver
+  # si Reddit rouvre ses flux (enlever le # devant chaque ligne).
+  # - nom: Reddit r/LocalLLaMA
+  #   url: https://www.reddit.com/r/LocalLLaMA/.rss
+  #   categorie: Communauté
+  #
+  # - nom: Reddit r/MachineLearning
+  #   url: https://www.reddit.com/r/MachineLearning/.rss
+  #   categorie: Communauté
 
   - nom: Hacker News
     url: https://news.ycombinator.com/rss
