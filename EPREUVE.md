@@ -8,7 +8,7 @@ Fiche personnelle pour présenter et défendre le projet devant le jury.
 
 > « Ma veille porte sur l'intelligence artificielle du point de vue d'un développeur.
 > Plutôt que de lire des dizaines de sites à la main, j'ai automatisé la chaîne complète :
-> un programme Python récupère chaque jour les articles de 16 sources grâce aux flux RSS,
+> un programme Python récupère chaque jour les articles de 14 sources grâce aux flux RSS,
 > garde ceux qui parlent d'IA, les fait résumer et noter par une IA, les stocke dans une
 > base SQLite et les publie sur un site web avec recherche instantanée. Tout tourne seul,
 > deux fois par jour, grâce à GitHub Actions, et les articles les plus importants
