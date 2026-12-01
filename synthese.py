@@ -23,8 +23,9 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
+from alerte_discord import echapper_markdown
 from base import ouvrir_base
-from commun import etoiles
+from commun import adresse_pour_lien, etoiles
 
 
 # ---------- Réglages ----------
@@ -45,6 +46,24 @@ def mois_valide(mois):
     hors du dossier syntheses/, "2026-13" plantait et "2026-0" donnait « décembre ».
     """
     return re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", mois) is not None
+
+
+def bloc_article(article):
+    """
+    Renvoie les lignes Markdown d'un article : titre en lien, note, résumé.
+    Le titre vient du flux et le résumé de l'IA : un "]" ou un "[clique](site-pirate)"
+    casserait le lien ou en ajouterait un faux. Leurs caractères spéciaux sont donc
+    neutralisés (même règle que pour Discord), et les parenthèses de l'adresse encodées.
+    """
+    titre = echapper_markdown(article["titre"], 2000)
+    adresse = adresse_pour_lien(article["url"])
+    return [
+        f"### [{titre}]({adresse})",
+        f"{etoiles(article['note'])} · {article['source']} · {article['tags']}",
+        "",
+        echapper_markdown(article["resume"] or "", 3000),
+        "",
+    ]
 
 
 def main():
@@ -98,11 +117,7 @@ def main():
 
     lignes += ["", f"## Les {NOMBRE_ARTICLES} articles marquants", ""]
     for article in articles[:NOMBRE_ARTICLES]:
-        lignes.append(f"### [{article['titre']}]({article['url']})")
-        lignes.append(f"{etoiles(article['note'])} · {article['source']} · {article['tags']}")
-        lignes.append("")
-        lignes.append(article["resume"] or "")
-        lignes.append("")
+        lignes += bloc_article(article)
 
     lignes += [
         "## Mon analyse",

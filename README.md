@@ -118,7 +118,7 @@ veille-ia/
 ├── base.py                ouverture de la base SQLite (structure des tables, migration)
 ├── ia.py                  appel à l'IA (Gemini ou Mistral), partagé par tri et essentiel
 ├── reseau.py              erreurs réseau et nouvel essai automatique en cas de panne passagère
-├── commun.py              ce qui sert à plusieurs scripts (adresse du site, note en étoiles)
+├── commun.py              ce qui sert à plusieurs scripts (adresse du site, note en étoiles, adresse d'un lien)
 ├── collecte.py            étape 1 : récupérer
 ├── tri.py                 étape 2 : trier (mots-clés + IA)
 ├── generer_site.py        étape 3 : exporter pour le site

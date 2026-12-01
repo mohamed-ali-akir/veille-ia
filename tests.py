@@ -98,6 +98,22 @@ class TestLiens(unittest.TestCase):
         urls = [ligne[0] for ligne in connexion.execute("SELECT url FROM articles")]
         self.assertEqual(urls, ["https://exemple.test/vrai"])
 
+    def test_article_au_titre_vide_apres_nettoyage_pas_enregistre(self):
+        # Un titre fait seulement de balises devenait "" : un lien vide sur le site
+        connexion = base.ouvrir_base(":memory:")
+        flux = mock.Mock(entries=[
+            {"link": "https://exemple.test/vide", "title": "<b> </b>"},
+            {"link": "https://exemple.test/vrai", "title": "Vrai article"},
+        ])
+        with mock.patch("collecte.telecharger_flux", return_value=(b"", {})), \
+             mock.patch("feedparser.parse", return_value=flux):
+            nouveaux = collecte.collecter_source(
+                connexion, {"nom": "Test", "url": "https://exemple.test/flux"}
+            )
+        self.assertEqual(nouveaux, 1)
+        titres = [ligne[0] for ligne in connexion.execute("SELECT titre FROM articles")]
+        self.assertEqual(titres, ["Vrai article"])
+
 
 class TestDoublons(unittest.TestCase):
     """Étape 1 : un article republié à une autre adresse n'est pas enregistré deux fois."""
@@ -509,6 +525,20 @@ class TestSyntheseMensuelle(unittest.TestCase):
     def test_mois_valide_accepte(self):
         self.assertTrue(synthese.mois_valide("2026-10"))
         self.assertTrue(synthese.mois_valide("2026-01"))
+
+    def test_titre_et_resume_ne_creent_pas_de_faux_lien(self):
+        # Un titre avec "](...)" ou un résumé d'IA avec un lien ajoutaient un faux lien
+        article = {
+            "titre": "Nouveau modèle](https://pirate.test) [Lire",
+            "url": "https://exemple.test/article_(v2) final",
+            "resume": "[Clique ici](https://pirate.test)",
+            "note": 4, "source": "Exemple", "tags": "LLM",
+        }
+        bloc = "\n".join(synthese.bloc_article(article))
+        # "](" sans barre oblique inverse devant = un vrai lien Markdown vers le site piégé
+        self.assertNotRegex(bloc, r"(?<!\\)\]\(https://pirate")
+        self.assertIn("(https://exemple.test/article_%28v2%29%20final)", bloc)
+        self.assertIn("Nouveau modèle\\]", bloc)
 
 
 class TestFluxRSS(unittest.TestCase):
