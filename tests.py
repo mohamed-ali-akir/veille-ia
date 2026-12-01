@@ -33,6 +33,7 @@ import favoris
 import generer_site
 import ia
 import reseau
+import synthese
 import tri
 
 
@@ -491,6 +492,23 @@ class TestFavoris(unittest.TestCase):
                                   "WHERE discord_message_id = '1'").fetchone()
         connexion.close()
         self.assertEqual(tuple(ligne), (1, "copie-1"))
+
+
+class TestSyntheseMensuelle(unittest.TestCase):
+    """Étape 5 : le mois tapé en argument sert à nommer le fichier, il est donc vérifié."""
+
+    def test_mois_invalide_refuse_sans_ouvrir_la_base(self):
+        # "../x-1" sortirait du dossier syntheses/, "2026-13" plantait, "2026-0" donnait décembre
+        for mois in ("2026-13", "2026-0", "../x-1", "2026-1", "2026"):
+            with mock.patch("sys.argv", ["synthese.py", mois]), \
+                 mock.patch.object(synthese, "ouvrir_base") as ouvrir, \
+                 mock.patch("builtins.print"):
+                synthese.main()
+            ouvrir.assert_not_called()
+
+    def test_mois_valide_accepte(self):
+        self.assertTrue(synthese.mois_valide("2026-10"))
+        self.assertTrue(synthese.mois_valide("2026-01"))
 
 
 class TestFluxRSS(unittest.TestCase):
