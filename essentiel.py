@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 
 from alerte_discord import echapper_markdown, envoyer_sur_discord
 from base import ouvrir_base
-from commun import URL_SITE
+from commun import URL_SITE, adresse_pour_lien
 from ia import RAPPEL_DONNEES, choisir_ia, encadrer_donnees
 from reseau import ERREURS_RESEAU
 
@@ -182,9 +182,8 @@ def creer_message_discord(essentiel, debut, fin):
     lignes = [echapper_markdown(essentiel["introduction"], 400), ""]
     for numero, point in enumerate(essentiel["points"], start=1):
         texte = echapper_markdown(point["texte"], 400)
-        # Dans l'adresse, les parenthèses et les espaces sont encodés :
-        # sinon une ")" fermerait le lien trop tôt
-        adresse = point["url"].replace("(", "%28").replace(")", "%29").replace(" ", "%20")
+        # Dans l'adresse, les parenthèses et les espaces sont encodés (voir commun.py)
+        adresse = adresse_pour_lien(point["url"])
         # [texte](adresse) = lien cliquable dans Discord
         lignes.append(f"**{numero}.** {texte} [→ {point['source']}]({adresse})")
     return {
