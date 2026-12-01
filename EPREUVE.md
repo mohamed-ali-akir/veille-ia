@@ -55,7 +55,7 @@ ou `py chercher.py mot` (recherche en ligne de commande).
 | **Faille XSS** | `app.js` | Texte inséré avec `textContent` et jamais `innerHTML` : un titre contenant `<script>` ne s'exécute pas. |
 | **Responsive** | `style.css` | `@media (max-width: 640px)` + grille CSS ; mode sombre avec `prefers-color-scheme`. |
 | **CI/CD** | `veille.yml` | GitHub Actions : déclenchement `cron` + bouton manuel, tests d'abord, puis la veille, puis `git push`. |
-| **Tests unitaires** | `tests.py` | 79 tests `unittest`, lancés avant chaque veille ; si un test échoue, rien n'est publié. |
+| **Tests unitaires** | `tests.py` | 81 tests `unittest`, lancés avant chaque veille ; si un test échoue, rien n'est publié. |
 | **Migration de base** | `base.py` | `CREATE TABLE IF NOT EXISTS` ne modifie pas une table existante : la colonne `justification` est ajoutée avec `ALTER TABLE`, seulement si `PRAGMA table_info` montre qu'elle manque. |
 | **Module partagé (DRY)** | `ia.py`, `base.py` | Le code d'appel à l'IA est écrit une fois et utilisé par `tri.py` et `essentiel.py` : seuls la consigne et le schéma changent. |
 | **IA explicable** | `tri.py` | L'IA justifie chaque note en une phrase : on peut comprendre (et contester) sa décision. |
