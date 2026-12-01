@@ -76,6 +76,18 @@ def echapper_markdown(texte, longueur_max):
     return resultat
 
 
+def lire_erreur(erreur):
+    """
+    Lit le début du message joint à une erreur de Discord, pour l'afficher dans le journal.
+    On lit 1000 octets au plus (la réponse pourrait être énorme) et les octets qui ne
+    sont pas de l'UTF-8 sont remplacés par « � » : avant, ils faisaient planter le script.
+    """
+    try:
+        return erreur.read(1000).decode("utf-8", errors="replace")[:200]
+    except ERREURS_RESEAU:
+        return ""  # connexion coupée pendant la lecture : le code de l'erreur suffit
+
+
 def lire_articles_a_envoyer(connexion):
     """Renvoie les articles importants, récents et pas encore envoyés."""
     limite = (datetime.now(timezone.utc) - timedelta(days=AGE_MAX_JOURS)).isoformat()
@@ -130,7 +142,7 @@ def envoyer_sur_discord(url_webhook, message):
         with urllib.request.urlopen(requete, timeout=30) as reponse:
             return json.loads(lire_reponse(reponse))
     except urllib.error.HTTPError as erreur:
-        print(f"Erreur Discord {erreur.code} : {erreur.read().decode()[:200]}")
+        print(f"Erreur Discord {erreur.code} : {lire_erreur(erreur)}")
     except ERREURS_RESEAU as erreur:
         print(f"Discord injoignable : {erreur}")
     return None
@@ -153,7 +165,7 @@ def supprimer_sur_discord(url_webhook, message_id):
     except urllib.error.HTTPError as erreur:
         if erreur.code == 404:
             return True  # déjà supprimé (par exemple à la main) : c'est bon aussi
-        print(f"Erreur Discord {erreur.code} : {erreur.read().decode()[:200]}")
+        print(f"Erreur Discord {erreur.code} : {lire_erreur(erreur)}")
     except ERREURS_RESEAU as erreur:
         print(f"Discord injoignable : {erreur}")
     return False

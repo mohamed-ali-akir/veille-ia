@@ -44,7 +44,7 @@ ou `py chercher.py mot` (recherche en ligne de commande).
 | **Doublons** | `base.py` | La colonne `url` est `UNIQUE` + `INSERT OR IGNORE` : SQLite refuse lui-même un article déjà connu. |
 | **Injection SQL** | partout | Requêtes **paramétrées** (`?`) : les valeurs ne sont jamais collées dans le texte SQL. |
 | **Regex** | `tri.py` | `\b` = limite de mot (« IA » ne matche pas « via ») ; sigles sensibles à la casse (« AI » ≠ « j'ai »). |
-| **API REST** | `tri.py` | Requête HTTP POST en JSON avec `urllib`, clé dans un en-tête (pas dans l'URL). |
+| **API REST** | `ia.py` | Requête HTTP POST en JSON avec `urllib`, clé dans un en-tête (pas dans l'URL). |
 | **Prompt** | `tri.py` | Consigne précise : résumé en français, tags dans une liste fixe, barème de note expliqué. |
 | **Ne pas faire confiance à l'IA** | `valider_resultat()` | L'IA peut inventer un tag ou donner 12/5 : le programme corrige ou rejette. |
 | **Quotas / erreur 429** | `tri.py` | Offre gratuite limitée : pause de 5 s, 50 articles max, arrêt propre sur 429, reprise au lancement suivant. |
@@ -55,15 +55,15 @@ ou `py chercher.py mot` (recherche en ligne de commande).
 | **Faille XSS** | `app.js` | Texte inséré avec `textContent` et jamais `innerHTML` : un titre contenant `<script>` ne s'exécute pas. |
 | **Responsive** | `style.css` | `@media (max-width: 640px)` + grille CSS ; mode sombre avec `prefers-color-scheme`. |
 | **CI/CD** | `veille.yml` | GitHub Actions : déclenchement `cron` + bouton manuel, tests d'abord, puis la veille, puis `git push`. |
-| **Tests unitaires** | `tests.py` | 31 tests `unittest`, lancés avant chaque veille ; si un test échoue, rien n'est publié. |
+| **Tests unitaires** | `tests.py` | 79 tests `unittest`, lancés avant chaque veille ; si un test échoue, rien n'est publié. |
 | **Migration de base** | `base.py` | `CREATE TABLE IF NOT EXISTS` ne modifie pas une table existante : la colonne `justification` est ajoutée avec `ALTER TABLE`, seulement si `PRAGMA table_info` montre qu'elle manque. |
 | **Module partagé (DRY)** | `ia.py`, `base.py` | Le code d'appel à l'IA est écrit une fois et utilisé par `tri.py` et `essentiel.py` : seuls la consigne et le schéma changent. |
 | **IA explicable** | `tri.py` | L'IA justifie chaque note en une phrase : on peut comprendre (et contester) sa décision. |
 | **Anti-hallucination** | `valider_essentiel()` | La synthèse cite des numéros d'articles : un numéro qui n'a pas été fourni à l'IA est supprimé, chaque point reste vérifiable. |
 | **Produire un flux RSS** | `generer_site.py` | `xml.etree.ElementTree` construit le XML et échappe `<` et `&` tout seul ; testé en relisant le flux avec `feedparser`. |
 | **Webhook vs bot** | `favoris.py` | Un webhook sait seulement écrire ; pour LIRE les réactions ⭐, il faut un bot avec un jeton secret. Le bot n'a que 2 droits (voir le salon, lire l'historique) : principe du **moindre privilège**. |
-| **Compromis temps réel / coût** | `favoris.yml` | Un bot en temps réel devrait rester connecté 24h/24 sur un serveur payant. À la place : un workflow léger toutes les 5 min, sans IA, qui ne commit que si les favoris ont changé. Les deux workflows ne modifient jamais la base en même temps : la veille attend la fin des favoris en cours, et les favoris ne font rien pendant une veille. Chacun a son groupe de **concurrence**, pour qu'un favori ne prenne jamais la place d'une veille en attente. |
-| **Méthodes HTTP** | `alerte_discord.py` | `GET` pour lire, `POST` pour créer un message, `DELETE` pour supprimer la copie d'un favori retiré : un webhook a le droit de supprimer ses propres messages. |
+| **Compromis temps réel / coût** | `favoris.yml` | Un bot en temps réel devrait rester connecté 24h/24 sur un serveur payant. À la place : un workflow léger programmé toutes les 5 min (en pratique, GitHub ne le lance que toutes les 3 à 14 h), sans IA, qui ne commit que si les favoris ont changé. Les deux workflows ne modifient jamais la base en même temps : la veille attend la fin des favoris en cours, et les favoris ne font rien pendant une veille. Chacun a son groupe de **concurrence**, pour qu'un favori ne prenne jamais la place d'une veille en attente. |
+| **Méthodes HTTP** | `favoris.py`, `alerte_discord.py` | `GET` pour lire (`favoris.py`), `POST` pour créer un message, `DELETE` pour supprimer la copie d'un favori retiré : un webhook a le droit de supprimer ses propres messages. |
 | **API REST paginée** | `favoris.py` | Discord renvoie 100 messages par page ; on demande la page suivante avec `before=<id>` jusqu'à 30 jours. |
 | **Cache HTTP** | `app.js` | GitHub Pages fait garder les fichiers 10 min par le navigateur : `fetch(..., { cache: "no-cache" })` force la vérification de la dernière version. |
 | **Webhook** | `alerte_discord.py` | URL secrète ; un POST JSON = un message dans le salon. Colonne `alerte_envoyee` pour ne jamais envoyer deux fois. |
@@ -80,8 +80,8 @@ Un seul fichier, aucun serveur à installer, inclus dans Python. Suffisant pour 
 milliers d'articles, et le fichier peut être versionné dans Git pour l'automatisation.
 
 **Pourquoi filtrer par mots-clés avant l'IA ?**
-Pour économiser le quota gratuit de l'API : environ un quart des articles sont éliminés
-gratuitement, sans appel à l'IA.
+Pour économiser le quota gratuit de l'API : près de la moitié des articles sont éliminés
+gratuitement, sans appel à l'IA (2 861 sur 6 096 au 1er décembre 2026, page Méthodologie).
 
 **L'IA peut se tromper, non ?**
 Oui. C'est pour ça que (1) la réponse est validée par le programme, (2) le lien vers
