@@ -17,6 +17,7 @@ Pour le lancer :  py synthese.py            -> mois en cours
 =============================================================
 """
 
+import re
 import sys
 from collections import Counter
 from datetime import datetime
@@ -37,9 +38,21 @@ MOIS_EN_FRANCAIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juil
 
 # ---------- Programme principal ----------
 
+def mois_valide(mois):
+    """
+    Renvoie True si le mois est écrit AAAA-MM avec un mois de 01 à 12.
+    Le mois sert à nommer le fichier : sans ce contrôle, "../../x-1" écrivait
+    hors du dossier syntheses/, "2026-13" plantait et "2026-0" donnait « décembre ».
+    """
+    return re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", mois) is not None
+
+
 def main():
     # Mois demandé (ex : "2026-10"), sinon le mois en cours
     mois = sys.argv[1] if len(sys.argv) > 1 else datetime.now().strftime("%Y-%m")
+    if not mois_valide(mois):
+        print(f"Mois invalide : {mois!r}. Exemple : py synthese.py 2026-10")
+        return
     annee, numero_mois = mois.split("-")
     nom_du_mois = f"{MOIS_EN_FRANCAIS[int(numero_mois) - 1]} {annee}"
 

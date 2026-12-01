@@ -205,15 +205,21 @@ def valider_resultat(resultat):
         return None
 
     # La note doit être un nombre entier, ramené entre 0 et 5
+    # (OverflowError : le JSON accepte "Infinity", que int() ne sait pas convertir)
     try:
         note = int(resultat.get("note"))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     note = max(0, min(5, note))
 
-    # Les tags : on garde seulement ceux de la liste autorisée, sans doublon, 3 max
+    # Les tags : on garde seulement ceux de la liste autorisée, sans doublon, 3 max.
+    # Si l'IA renvoie autre chose qu'une liste (un nombre, un texte...), on ignore
+    # ses tags : sans ce contrôle, "tags": 5 arrêtait toute l'analyse des articles suivants.
+    tags_proposes = resultat.get("tags")
+    if not isinstance(tags_proposes, list):
+        tags_proposes = []
     tags = []
-    for tag in resultat.get("tags") or []:
+    for tag in tags_proposes:
         if tag in TAGS_AUTORISES and tag not in tags:
             tags.append(tag)
 

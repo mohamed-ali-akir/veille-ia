@@ -33,6 +33,7 @@ import favoris
 import generer_site
 import ia
 import reseau
+import synthese
 import tri
 
 
@@ -234,6 +235,17 @@ class TestValidationIA(unittest.TestCase):
     def test_reponse_pas_un_dictionnaire(self):
         self.assertIsNone(tri.valider_resultat(["pas", "un", "objet"]))
 
+    def test_tags_pas_une_liste_ignores(self):
+        # Avant, "tags": 5 levait une erreur qui arrêtait l'analyse de tous les articles suivants
+        for tags in (5, "LLM", {"LLM": 1}, True):
+            resultat = tri.valider_resultat({"resume": "R", "tags": tags, "note": 3})
+            self.assertEqual(resultat["tags"], [])
+
+    def test_note_infinie_refusee(self):
+        # json.loads accepte "Infinity" ; int() lève alors OverflowError, qui plantait le script
+        reponse = json.loads('{"resume": "R", "tags": [], "note": Infinity}')
+        self.assertIsNone(tri.valider_resultat(reponse))
+
 
 class TestEssaisIA(unittest.TestCase):
     """Étape 2, phase 2 : un article ou une API en échec ne bloque pas la veille."""
@@ -405,6 +417,19 @@ class TestEssentiel(unittest.TestCase):
         reponse["introduction"] = ""
         self.assertIsNone(essentiel.valider_essentiel(reponse, self.ARTICLES))
 
+    def test_points_pas_une_liste(self):
+        # Avant, "points": 5 levait une erreur et le script s'arrêtait
+        for points in (5, True, {"texte": "Point", "id": 1}):
+            reponse = {"introduction": "Semaine chargée.", "points": points}
+            self.assertIsNone(essentiel.valider_essentiel(reponse, self.ARTICLES))
+
+    def test_numero_infini_ignore(self):
+        reponse = json.loads('{"introduction": "Semaine.", "points": ['
+                             '{"texte": "A", "id": Infinity}, {"texte": "B", "id": 1},'
+                             '{"texte": "C", "id": 2}, {"texte": "D", "id": 3}]}')
+        resultat = essentiel.valider_essentiel(reponse, self.ARTICLES)
+        self.assertEqual([point["id"] for point in resultat["points"]], [1, 2, 3])
+
 
 class TestFavoris(unittest.TestCase):
     """Bonus : les réactions ⭐ de Discord deviennent des favoris."""
@@ -467,6 +492,23 @@ class TestFavoris(unittest.TestCase):
                                   "WHERE discord_message_id = '1'").fetchone()
         connexion.close()
         self.assertEqual(tuple(ligne), (1, "copie-1"))
+
+
+class TestSyntheseMensuelle(unittest.TestCase):
+    """Étape 5 : le mois tapé en argument sert à nommer le fichier, il est donc vérifié."""
+
+    def test_mois_invalide_refuse_sans_ouvrir_la_base(self):
+        # "../x-1" sortirait du dossier syntheses/, "2026-13" plantait, "2026-0" donnait décembre
+        for mois in ("2026-13", "2026-0", "../x-1", "2026-1", "2026"):
+            with mock.patch("sys.argv", ["synthese.py", mois]), \
+                 mock.patch.object(synthese, "ouvrir_base") as ouvrir, \
+                 mock.patch("builtins.print"):
+                synthese.main()
+            ouvrir.assert_not_called()
+
+    def test_mois_valide_accepte(self):
+        self.assertTrue(synthese.mois_valide("2026-10"))
+        self.assertTrue(synthese.mois_valide("2026-01"))
 
 
 class TestFluxRSS(unittest.TestCase):
@@ -588,6 +630,19 @@ class TestReseau(unittest.TestCase):
         with mock.patch("urllib.request.urlopen", side_effect=http.client.RemoteDisconnected()):
             self.assertIsNone(alerte_discord.envoyer_sur_discord("https://exemple.test", {}))
             self.assertFalse(alerte_discord.supprimer_sur_discord("https://exemple.test", "1"))
+
+    def test_erreur_discord_illisible_ne_plante_pas(self):
+        # Corps d'erreur qui n'est pas de l'UTF-8, et beaucoup trop long : avant,
+        # decode() levait UnicodeDecodeError et read() lisait tout sans limite
+        corps = io.BytesIO(b"\xff\xfe" + b"x" * 10_000_000)
+        erreur = urllib.error.HTTPError("https://exemple.test", 400, "Bad Request", {}, corps)
+        with mock.patch("urllib.request.urlopen", side_effect=erreur), \
+             mock.patch("builtins.print") as affichage:
+            self.assertIsNone(alerte_discord.envoyer_sur_discord("https://exemple.test", {}))
+        texte = affichage.call_args.args[0]
+        self.assertTrue(texte.startswith("Erreur Discord 400 : ��x"))
+        self.assertLess(len(texte), 300)
+        self.assertLessEqual(corps.tell(), 1000)  # 1000 octets lus au plus
 
 
 class TestDiscordSecurite(unittest.TestCase):
