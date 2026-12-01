@@ -138,15 +138,20 @@ def valider_essentiel(resultat, articles_par_id):
     if not isinstance(introduction, str) or not introduction.strip():
         return None
 
+    # "points" doit être une liste : un nombre ou un texte à la place faisait planter le script
+    points_proposes = resultat.get("points")
+    if not isinstance(points_proposes, list):
+        return None
+
     points = []
     ids_utilises = []
-    for point in resultat.get("points") or []:
+    for point in points_proposes:
         if not isinstance(point, dict):
             continue
         texte = point.get("texte")
         try:
             numero = int(point.get("id"))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             continue
         # Texte vide, article inconnu ou déjà utilisé : on ignore ce point
         if not isinstance(texte, str) or not texte.strip():
