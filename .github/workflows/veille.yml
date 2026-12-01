@@ -76,7 +76,7 @@ jobs:
       # (action piratée), un commit ne change jamais. La version est rappelée en commentaire,
       # et Dependabot propose les mises à jour.
       - name: Récupérer le code du dépôt
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       # On récupère aussi les deux fichiers du site : si l'étape 3 plante avant de les
       # refaire, la sauvegarde a quand même ses trois fichiers (les anciens du site, et la
@@ -87,7 +87,7 @@ jobs:
           git restore --source=origin/data --worktree -- data/veille.db docs/articles.json docs/flux.xml
 
       - name: Installer Python
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
