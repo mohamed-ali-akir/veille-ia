@@ -207,6 +207,8 @@ def collecter_source(connexion, source):
             continue  # article trop vieux, on passe au suivant
 
         titre = nettoyer_texte(titre)
+        if not titre:
+            continue  # titre fait seulement de balises ou d'espaces : il serait vide sur le site
         if deja_publie(connexion, source["nom"], titre):
             continue  # même article republié à une autre adresse, on passe au suivant
 
