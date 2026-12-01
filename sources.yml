@@ -82,10 +82,3 @@ sources:
   - nom: Hacker News
     url: https://news.ycombinator.com/rss
     categorie: Communauté
-
-  # ---------- Tes alertes Google (à ajouter plus tard) ----------
-  # Crée une alerte sur google.com/alerts, choisis "Flux RSS"
-  # comme mode d'envoi, puis colle son adresse ici :
-  # - nom: Google Alerts "IA générative"
-  #   url: COLLE_ICI_L_ADRESSE_DU_FLUX
-  #   categorie: Alerte

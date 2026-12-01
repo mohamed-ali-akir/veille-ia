@@ -14,7 +14,8 @@
 name: Favoris Discord
 
 on:
-  # Toutes les 5 minutes, le minimum de GitHub (qui peut prendre quelques minutes de retard)
+  # Toutes les 5 minutes, le minimum de GitHub. GitHub ne garantit pas l'heure : en
+  # novembre 2026, il ne l'a lancé que toutes les 3 à 14 heures (voir README, limites).
   schedule:
     - cron: "*/5 * * * *"
   # Bouton "Run workflow" pour une mise à jour immédiate (démo)
