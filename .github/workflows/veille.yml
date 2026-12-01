@@ -34,6 +34,9 @@ concurrency:
 jobs:
   veille:
     runs-on: ubuntu-latest
+    # Une veille dure moins de 15 minutes (attente des favoris comprise, 15 min au plus) :
+    # au-delà de 45, un site bloqué la retiendrait jusqu'à 6 heures (durée par défaut)
+    timeout-minutes: 45
     permissions:
       # Autorise le job à enregistrer (push) la base sur la branche data
       contents: write

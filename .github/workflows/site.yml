@@ -34,6 +34,7 @@ concurrency:
 jobs:
   publier:
     runs-on: ubuntu-latest
+    timeout-minutes: 15  # une publication dure moins d'une minute
     environment:
       name: github-pages
       url: ${{ steps.publication.outputs.page_url }}

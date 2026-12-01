@@ -32,6 +32,9 @@ concurrency:
 jobs:
   favoris:
     runs-on: ubuntu-latest
+    # Moins d'une minute d'habitude : au-delà de 15, quelque chose est bloqué
+    # (et la veille attendrait ce favori jusqu'à abandonner)
+    timeout-minutes: 15
     permissions:
       contents: write
       # Lecture de la liste des lancements (pour savoir si une veille tourne)
