@@ -22,11 +22,10 @@ import sys
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import quote
 
 from alerte_discord import echapper_markdown
 from base import ouvrir_base
-from commun import etoiles
+from commun import adresse_pour_lien, etoiles
 
 
 # ---------- Réglages ----------
@@ -57,7 +56,7 @@ def bloc_article(article):
     neutralisés (même règle que pour Discord), et les parenthèses de l'adresse encodées.
     """
     titre = echapper_markdown(article["titre"], 2000)
-    adresse = quote(article["url"], safe=":/?#@!$&'*+,;=%~[]")
+    adresse = adresse_pour_lien(article["url"])
     return [
         f"### [{titre}]({adresse})",
         f"{etoiles(article['note'])} · {article['source']} · {article['tags']}",
