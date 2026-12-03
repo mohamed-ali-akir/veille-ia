@@ -68,7 +68,7 @@ Les tests tournent **sans internet et sans clé d'API** : les réponses du rése
 Ils vérifient le nettoyage des textes, le refus des liens qui ne sont pas `http`/`https`, les doublons,
 le filtre par mots-clés, la vérification des réponses de l'IA, la séparation entre la consigne et les articles,
 les messages Discord (mentions, caractères spéciaux), la base (migration, noms de colonnes), le flux RSS,
-les pannes réseau et les favoris.
+les pannes réseau, les favoris et la Content-Security-Policy des pages du site.
 
 Ils sont lancés par `tests.yml` à chaque push et pull request, et par `veille.yml` avant chaque veille :
 si un test échoue, la veille ne tourne pas.
@@ -134,6 +134,7 @@ veille-ia/
 │   ├── methodologie.html  explication de la démarche
 │   ├── style.css          apparence (mode sombre, version mobile)
 │   ├── app.js             recherche instantanée et filtres
+│   ├── methodologie.js    chiffres et tableau des sources de la méthodologie
 │   ├── articles.json      données (fichier généré, branche data)
 │   └── flux.xml           flux RSS des articles 4-5★ (fichier généré, branche data)
 └── .github/
@@ -170,7 +171,7 @@ La veille tourne seule, sans personne pour la surveiller. Elle est donc conçue 
 Tout ce qui vient d'Internet (flux RSS, réponses de l'IA, messages Discord) est traité comme non fiable :
 
 - **Liens** : seuls les liens `http` et `https` sont enregistrés (`collecte.py`) et rendus cliquables (`docs/app.js`). Un lien `javascript:` venu d'un flux piraté est refusé.
-- **Affichage** : le site insère les textes avec `textContent`, jamais comme du HTML : une balise `<script>` dans un titre s'affiche, elle ne s'exécute pas.
+- **Affichage** : le site insère les textes avec `textContent`, jamais comme du HTML : une balise `<script>` dans un titre s'affiche, elle ne s'exécute pas. En plus, chaque page porte une **Content-Security-Policy** (balise `meta`) : elle n'exécute que les scripts des fichiers du site (`app.js`, `methodologie.js`), jamais un script écrit dans le HTML ni venu d'ailleurs.
 - **IA** : la consigne et les articles partent dans deux messages séparés, et les articles sont encadrés par des balises : un article ne peut pas donner d'ordres à l'IA (injection de prompt). Sa réponse est vérifiée avant d'être enregistrée (note ramenée entre 0 et 5, tags pris dans une liste fixe, textes coupés), et chaque point de la synthèse doit renvoyer à un article qu'on lui a vraiment donné.
 - **Discord** : aucune mention n'est autorisée dans les messages (`@everyone` ne prévient personne) et les caractères spéciaux des titres et des résumés sont neutralisés (pas de lien à l'adresse cachée). Le bot n'a que deux droits : voir le salon et lire l'historique.
 - **SQL** : requêtes paramétrées (`?`) partout ; les noms de colonnes ajoutés par la migration sont vérifiés.

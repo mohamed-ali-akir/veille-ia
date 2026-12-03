@@ -3,6 +3,10 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Content-Security-Policy : la page ne charge que des fichiers du site lui-même
+         (pas de script écrit dans le HTML, pas de ressource venue d'ailleurs).
+         Si un titre d'article piégé passait un jour dans la page, il ne pourrait rien exécuter. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
     <title>Veille IA · BTS SIO SLAM</title>
     <meta name="description" content="Veille technologique automatisée sur l'intelligence artificielle, du point de vue d'un développeur.">
     <link rel="stylesheet" href="style.css">

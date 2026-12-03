@@ -11,6 +11,7 @@ Pour les lancer :  py -m unittest -v tests
 =============================================================
 """
 
+import html.parser
 import http.client
 import io
 import json
@@ -837,6 +838,66 @@ class TestInjectionDeConsignes(unittest.TestCase):
         requete, _ = self.envoyer(ia.appeler_gemini, reponse)
         self.assertNotIn("CLE-SECRETE", requete.full_url)
         self.assertEqual(requete.get_header("X-goog-api-key"), "CLE-SECRETE")
+
+
+class LecteurPage(html.parser.HTMLParser):
+    """Relève dans une page HTML ce qui compte pour la Content-Security-Policy."""
+
+    def __init__(self):
+        super().__init__()
+        self.csp = []              # contenu des balises meta Content-Security-Policy
+        self.scripts = []          # attribut src de chaque <script>
+        self.texte_script = ""     # texte écrit entre <script> et </script>
+        self.interdits = []        # attributs on...= (onclick...) et style=
+        self.dans_script = False
+
+    def handle_starttag(self, balise, attributs):
+        attributs = dict(attributs)
+        if balise == "meta" and (attributs.get("http-equiv") or "").lower() == "content-security-policy":
+            self.csp.append(attributs.get("content") or "")
+        if balise == "script":
+            self.scripts.append(attributs.get("src"))
+            self.dans_script = True
+        self.interdits += [nom for nom in attributs if nom.startswith("on") or nom == "style"]
+
+    def handle_endtag(self, balise):
+        if balise == "script":
+            self.dans_script = False
+
+    def handle_data(self, texte):
+        if self.dans_script:
+            self.texte_script += texte.strip()
+
+
+class TestSecuriteSite(unittest.TestCase):
+    """Le site Pages : chaque page porte une Content-Security-Policy qu'elle respecte elle-même."""
+
+    DOSSIER = Path(__file__).parent / "docs"
+
+    def test_chaque_page_a_une_csp_stricte(self):
+        pages = sorted(self.DOSSIER.glob("*.html"))
+        self.assertEqual([page.name for page in pages], ["index.html", "methodologie.html"])
+        for page in pages:
+            with self.subTest(page=page.name):
+                lecteur = LecteurPage()
+                lecteur.feed(page.read_text(encoding="utf-8"))
+                self.assertEqual(len(lecteur.csp), 1)
+                directives = {d.split()[0]: d.split()[1:] for d in lecteur.csp[0].split(";") if d.strip()}
+                self.assertEqual(directives["default-src"], ["'none'"])
+                self.assertEqual(directives["script-src"], ["'self'"])  # ni 'unsafe-inline', ni ailleurs
+                self.assertEqual(directives["base-uri"], ["'none'"])
+
+    def test_aucun_script_ni_style_ecrit_dans_les_pages(self):
+        # La CSP bloquerait un script en ligne, un onclick= ou un style= : la page serait cassée
+        for page in sorted(self.DOSSIER.glob("*.html")):
+            with self.subTest(page=page.name):
+                lecteur = LecteurPage()
+                lecteur.feed(page.read_text(encoding="utf-8"))
+                self.assertEqual(lecteur.texte_script, "")
+                self.assertEqual(lecteur.interdits, [])
+                self.assertTrue(lecteur.scripts)
+                for src in lecteur.scripts:
+                    self.assertTrue((self.DOSSIER / src).is_file(), src)
 
 
 if __name__ == "__main__":
