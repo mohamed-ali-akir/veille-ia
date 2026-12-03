@@ -205,7 +205,10 @@ def valider_resultat(resultat):
         return None
 
     # La note doit être un nombre entier, ramené entre 0 et 5
-    # (OverflowError : le JSON accepte "Infinity", que int() ne sait pas convertir)
+    # (OverflowError : le JSON accepte "Infinity", que int() ne sait pas convertir ;
+    # un booléen est refusé : int(true) vaudrait 1, une note que l'IA n'a jamais donnée)
+    if isinstance(resultat.get("note"), bool):
+        return None
     try:
         note = int(resultat.get("note"))
     except (TypeError, ValueError, OverflowError):

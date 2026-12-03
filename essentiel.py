@@ -149,6 +149,8 @@ def valider_essentiel(resultat, articles_par_id):
         if not isinstance(point, dict):
             continue
         texte = point.get("texte")
+        if isinstance(point.get("id"), bool):
+            continue  # int(true) vaudrait 1 : le point renverrait au 1er article par erreur
         try:
             numero = int(point.get("id"))
         except (TypeError, ValueError, OverflowError):

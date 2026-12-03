@@ -64,6 +64,13 @@ class TestAge(unittest.TestCase):
     def test_date_inconnue_gardee(self):
         self.assertFalse(collecte.est_trop_ancien(None))
 
+    def test_date_impossible_ne_plante_pas(self):
+        # Avant : ValueError, et toute la collecte s'arrêtait sur cet article
+        for date in ((0, 1, 1, 0, 0, 0), (2026, 11, 30, 23, 59, 60), (2026, 2, 30, 0, 0, 0)):
+            self.assertIsNone(collecte.date_de_publication({"published_parsed": date}))
+        self.assertEqual(collecte.date_de_publication({"published_parsed": (2026, 11, 30, 8, 0, 0)}),
+                         "2026-11-30T08:00:00+00:00")
+
 
 class TestLiens(unittest.TestCase):
     """Étape 1 : seuls les vrais liens web (http ou https) sont enregistrés."""
@@ -78,6 +85,16 @@ class TestLiens(unittest.TestCase):
         self.assertFalse(collecte.est_lien_web("JavaScript:alert(1)"))
         self.assertFalse(collecte.est_lien_web(" javascript:alert(1)"))
         self.assertFalse(collecte.est_lien_web("data:text/html,<script>alert(1)</script>"))
+
+    def test_lien_avec_caractere_invisible_ou_trop_long_refuse(self):
+        # urlsplit retire les retours à la ligne sans rien dire : le lien passait, puis cassait
+        # le Markdown de Discord et de la synthèse ([texte](adresse))
+        for url in ("https://exemple.test/a\n[Officiel](https://pirate.test)",
+                    "https://exemple.test/a\rb", "https://exemple.test/\ta", "https://exemple.test/\x00"):
+            self.assertFalse(collecte.est_lien_web(url), repr(url))
+        # Discord refuse un lien de carte de plus de 2048 caractères
+        self.assertFalse(collecte.est_lien_web("https://exemple.test/" + "a" * 2000))
+        self.assertTrue(collecte.est_lien_web("https://exemple.test/" + "a" * 1900))
 
     def test_lien_sans_site_refuse(self):
         self.assertFalse(collecte.est_lien_web("https://"))
@@ -263,6 +280,11 @@ class TestValidationIA(unittest.TestCase):
         reponse = json.loads('{"resume": "R", "tags": [], "note": Infinity}')
         self.assertIsNone(tri.valider_resultat(reponse))
 
+    def test_note_booleenne_refusee(self):
+        # int(true) vaudrait 1 : une note que l'IA n'a jamais donnée
+        for note in (True, False):
+            self.assertIsNone(tri.valider_resultat({"resume": "R", "tags": [], "note": note}))
+
 
 class TestEssaisIA(unittest.TestCase):
     """Étape 2, phase 2 : un article ou une API en échec ne bloque pas la veille."""
@@ -446,6 +468,14 @@ class TestEssentiel(unittest.TestCase):
                              '{"texte": "C", "id": 2}, {"texte": "D", "id": 3}]}')
         resultat = essentiel.valider_essentiel(reponse, self.ARTICLES)
         self.assertEqual([point["id"] for point in resultat["points"]], [1, 2, 3])
+
+    def test_numero_booleen_ignore(self):
+        # int(true) vaut 1 : le point aurait renvoyé au 1er article
+        reponse = json.loads('{"introduction": "Semaine.", "points": ['
+                             '{"texte": "A", "id": true}, {"texte": "B", "id": 2},'
+                             '{"texte": "C", "id": 3}, {"texte": "D", "id": 4}]}')
+        resultat = essentiel.valider_essentiel(reponse, self.ARTICLES)
+        self.assertEqual([point["id"] for point in resultat["points"]], [2, 3, 4])
 
 
 class TestFavoris(unittest.TestCase):
@@ -633,6 +663,16 @@ class TestFluxRSS(unittest.TestCase):
 
     def test_caracteres_speciaux_conserves(self):
         self.assertEqual(self.flux.entries[0].title, "Un titre piège <script> & co")
+
+    def test_caractere_de_controle_retire(self):
+        # "&#1;" dans un flux devient U+0001 après html.unescape : interdit en XML,
+        # il rendait tout flux.xml illisible pour les lecteurs RSS
+        article = {"titre": "Titre\x01 avec\x0b contrôle", "url": "https://exemple.fr/1", "note": 5,
+                   "date": "2026-10-09T12:00:00+00:00", "resume": "Résumé\x1b.", "source": "Test",
+                   "tags": ["LLM"]}
+        flux = feedparser.parse(generer_site.creer_flux_rss([article]))
+        self.assertFalse(flux.bozo)
+        self.assertEqual(flux.entries[0].title, "Titre avec contrôle")
 
 
 class TestReseau(unittest.TestCase):
