@@ -31,7 +31,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 from alerte_discord import (PAUSE_ENTRE_MESSAGES, creer_carte, envoyer_sur_discord,
-                            supprimer_sur_discord)
+                            identifiant_discord, supprimer_sur_discord)
 from base import ouvrir_base
 from reseau import ERREURS_RESEAU, lire_reponse
 
@@ -165,11 +165,12 @@ def main():
                 "WHERE discord_message_id = ?", (message_id,)
             ).fetchone()
             copie = envoyer_sur_discord(url_favoris, {"username": "Veille IA", "embeds": [creer_carte(article)]})
-            if copie:
-                # On garde l'identifiant de la copie, pour pouvoir la supprimer plus tard
+            # On garde l'identifiant de la copie, pour pouvoir la supprimer plus tard
+            # (s'il manque dans la réponse, la copie restera dans #favoris : pas de plantage)
+            if copie and identifiant_discord(copie, "id"):
                 connexion.execute(
                     "UPDATE articles SET discord_favori_message_id = ? WHERE discord_message_id = ?",
-                    (copie["id"], message_id),
+                    (identifiant_discord(copie, "id"), message_id),
                 )
             time.sleep(PAUSE_ENTRE_MESSAGES)
         # On enregistre après chaque favori : si le script plante au suivant, la copie

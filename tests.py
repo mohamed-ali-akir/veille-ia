@@ -11,6 +11,7 @@ Pour les lancer :  py -m unittest -v tests
 =============================================================
 """
 
+import html.parser
 import http.client
 import io
 import json
@@ -63,6 +64,13 @@ class TestAge(unittest.TestCase):
     def test_date_inconnue_gardee(self):
         self.assertFalse(collecte.est_trop_ancien(None))
 
+    def test_date_impossible_ne_plante_pas(self):
+        # Avant : ValueError, et toute la collecte s'arrêtait sur cet article
+        for date in ((0, 1, 1, 0, 0, 0), (2026, 11, 30, 23, 59, 60), (2026, 2, 30, 0, 0, 0)):
+            self.assertIsNone(collecte.date_de_publication({"published_parsed": date}))
+        self.assertEqual(collecte.date_de_publication({"published_parsed": (2026, 11, 30, 8, 0, 0)}),
+                         "2026-11-30T08:00:00+00:00")
+
 
 class TestLiens(unittest.TestCase):
     """Étape 1 : seuls les vrais liens web (http ou https) sont enregistrés."""
@@ -77,6 +85,16 @@ class TestLiens(unittest.TestCase):
         self.assertFalse(collecte.est_lien_web("JavaScript:alert(1)"))
         self.assertFalse(collecte.est_lien_web(" javascript:alert(1)"))
         self.assertFalse(collecte.est_lien_web("data:text/html,<script>alert(1)</script>"))
+
+    def test_lien_avec_caractere_invisible_ou_trop_long_refuse(self):
+        # urlsplit retire les retours à la ligne sans rien dire : le lien passait, puis cassait
+        # le Markdown de Discord et de la synthèse ([texte](adresse))
+        for url in ("https://exemple.test/a\n[Officiel](https://pirate.test)",
+                    "https://exemple.test/a\rb", "https://exemple.test/\ta", "https://exemple.test/\x00"):
+            self.assertFalse(collecte.est_lien_web(url), repr(url))
+        # Discord refuse un lien de carte de plus de 2048 caractères
+        self.assertFalse(collecte.est_lien_web("https://exemple.test/" + "a" * 2000))
+        self.assertTrue(collecte.est_lien_web("https://exemple.test/" + "a" * 1900))
 
     def test_lien_sans_site_refuse(self):
         self.assertFalse(collecte.est_lien_web("https://"))
@@ -262,6 +280,11 @@ class TestValidationIA(unittest.TestCase):
         reponse = json.loads('{"resume": "R", "tags": [], "note": Infinity}')
         self.assertIsNone(tri.valider_resultat(reponse))
 
+    def test_note_booleenne_refusee(self):
+        # int(true) vaudrait 1 : une note que l'IA n'a jamais donnée
+        for note in (True, False):
+            self.assertIsNone(tri.valider_resultat({"resume": "R", "tags": [], "note": note}))
+
 
 class TestEssaisIA(unittest.TestCase):
     """Étape 2, phase 2 : un article ou une API en échec ne bloque pas la veille."""
@@ -446,6 +469,14 @@ class TestEssentiel(unittest.TestCase):
         resultat = essentiel.valider_essentiel(reponse, self.ARTICLES)
         self.assertEqual([point["id"] for point in resultat["points"]], [1, 2, 3])
 
+    def test_numero_booleen_ignore(self):
+        # int(true) vaut 1 : le point aurait renvoyé au 1er article
+        reponse = json.loads('{"introduction": "Semaine.", "points": ['
+                             '{"texte": "A", "id": true}, {"texte": "B", "id": 2},'
+                             '{"texte": "C", "id": 3}, {"texte": "D", "id": 4}]}')
+        resultat = essentiel.valider_essentiel(reponse, self.ARTICLES)
+        self.assertEqual([point["id"] for point in resultat["points"]], [2, 3, 4])
+
 
 class TestFavoris(unittest.TestCase):
     """Bonus : les réactions ⭐ de Discord deviennent des favoris."""
@@ -475,8 +506,8 @@ class TestFavoris(unittest.TestCase):
         self.assertEqual(ajouts, ["10"])
         self.assertEqual(retraits, ["11"])
 
-    def test_favori_enregistre_meme_si_le_suivant_plante(self):
-        # Base dans un fichier temporaire, avec 2 alertes déjà envoyées sur Discord
+    def base_avec_alertes(self):
+        """Base dans un fichier temporaire, avec 2 alertes déjà envoyées sur Discord."""
         dossier = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(dossier.cleanup)
         fichier = Path(dossier.name) / "veille.db"
@@ -485,10 +516,14 @@ class TestFavoris(unittest.TestCase):
             connexion.execute(
                 "INSERT INTO articles (titre, url, source, date_collecte, note,"
                 " discord_message_id, discord_canal_id) "
-                "VALUES ('Titre', ?, 'Test', '2026-11-01', 4, ?, 'salon')",
+                "VALUES ('Titre', ?, 'Test', '2026-11-01', 4, ?, '42')",
                 (f"https://exemple.test/{numero}", numero))
         connexion.commit()
         connexion.close()
+        return fichier
+
+    def test_favori_enregistre_meme_si_le_suivant_plante(self):
+        fichier = self.base_avec_alertes()
 
         # J'ai mis ⭐ sous les 2 alertes ; la copie de la 1re part bien, la 2e fait planter le script
         messages = [self.message("1", ["⭐"]), self.message("2", ["⭐"])]
@@ -497,7 +532,7 @@ class TestFavoris(unittest.TestCase):
              mock.patch("favoris.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)), \
              mock.patch("favoris.lire_messages", return_value=messages), \
              mock.patch("favoris.envoyer_sur_discord",
-                        side_effect=[{"id": "copie-1"}, RuntimeError("plantage")]), \
+                        side_effect=[{"id": "555"}, RuntimeError("plantage")]), \
              mock.patch("favoris.time.sleep"), \
              self.assertRaises(RuntimeError):
             favoris.main()
@@ -507,7 +542,69 @@ class TestFavoris(unittest.TestCase):
         ligne = connexion.execute("SELECT favori, discord_favori_message_id FROM articles "
                                   "WHERE discord_message_id = '1'").fetchone()
         connexion.close()
-        self.assertEqual(tuple(ligne), (1, "copie-1"))
+        self.assertEqual(tuple(ligne), (1, "555"))
+
+
+    def test_copie_sans_identifiant_ne_plante_pas(self):
+        # Discord répond sans "id" (ou avec un id bizarre) : avant, KeyError après l'envoi,
+        # le favori n'était pas enregistré et sa copie repartait au lancement suivant
+        fichier = self.base_avec_alertes()
+        messages = [self.message("1", ["⭐"]), self.message("2", ["⭐"])]
+        secrets = {"DISCORD_BOT_TOKEN": "jeton", "DISCORD_WEBHOOK_FAVORIS": "https://exemple.test"}
+        with mock.patch.dict("os.environ", secrets),              mock.patch("favoris.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)),              mock.patch("favoris.lire_messages", return_value=messages),              mock.patch("favoris.envoyer_sur_discord",
+                        side_effect=[{"channel_id": "7"}, {"id": "../../x"}]),              mock.patch("favoris.time.sleep"), mock.patch("builtins.print"):
+            favoris.main()
+        connexion = base.ouvrir_base(fichier)
+        lignes = connexion.execute("SELECT favori, discord_favori_message_id FROM articles "
+                                   "ORDER BY discord_message_id").fetchall()
+        connexion.close()
+        self.assertEqual([tuple(ligne) for ligne in lignes], [(1, None), (1, None)])
+
+
+class TestAlerteDiscord(unittest.TestCase):
+    """Une alerte partie sur Discord est notée envoyée, même si la réponse est incomplète."""
+
+    def lancer(self, reponse_discord):
+        """Lance alerte_discord.main() sur une base avec 1 article à envoyer ; renvoie sa ligne."""
+        dossier = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(dossier.cleanup)
+        fichier = Path(dossier.name) / "veille.db"
+        connexion = base.ouvrir_base(fichier)
+        connexion.execute(
+            "INSERT INTO articles (titre, url, source, date_collecte, note) "
+            "VALUES ('Titre', 'https://exemple.test/1', 'Test', ?, 5)",
+            (datetime.now().astimezone().isoformat(),))
+        connexion.commit()
+        connexion.close()
+        fausse = mock.MagicMock()
+        fausse.__enter__.return_value = io.BytesIO(reponse_discord)
+        with mock.patch.dict("os.environ", {"DISCORD_WEBHOOK_URL": "https://exemple.test"}),              mock.patch("alerte_discord.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)),              mock.patch("urllib.request.urlopen", return_value=fausse) as urlopen,              mock.patch("builtins.print"):
+            alerte_discord.main()
+        self.assertEqual(urlopen.call_count, 1)
+        connexion = base.ouvrir_base(fichier)
+        ligne = connexion.execute("SELECT alerte_envoyee, discord_message_id, discord_canal_id "
+                                  "FROM articles").fetchone()
+        connexion.close()
+        return tuple(ligne)
+
+    def test_reponse_complete(self):
+        self.assertEqual(self.lancer(b'{"id": "111", "channel_id": "222"}'), (1, "111", "222"))
+
+    def test_reponse_sans_identifiants(self):
+        # Avant : KeyError après l'envoi, l'article restait "à envoyer" et partait en double
+        self.assertEqual(self.lancer(b'{"id": "111"}'), (1, None, None))
+        self.assertEqual(self.lancer(b'{"channel_id": "222"}'), (1, None, None))
+
+    def test_reponse_illisible(self):
+        # Corps vide, pas du JSON, ou JSON qui n'est pas un objet : le message est parti quand même
+        for corps in (b"", b"<html>", b"[1, 2]", b"null"):
+            self.assertEqual(self.lancer(corps), (1, None, None))
+
+    def test_identifiant_bizarre_refuse(self):
+        # L'identifiant du salon finit dans une adresse de l'API (favoris.py) : chiffres seulement
+        self.assertEqual(self.lancer(b'{"id": "111", "channel_id": "../../guilds/1"}'),
+                         (1, None, None))
+        self.assertEqual(self.lancer(b'{"id": 111, "channel_id": "222"}'), (1, None, None))
 
 
 class TestSyntheseMensuelle(unittest.TestCase):
@@ -566,6 +663,16 @@ class TestFluxRSS(unittest.TestCase):
 
     def test_caracteres_speciaux_conserves(self):
         self.assertEqual(self.flux.entries[0].title, "Un titre piège <script> & co")
+
+    def test_caractere_de_controle_retire(self):
+        # "&#1;" dans un flux devient U+0001 après html.unescape : interdit en XML,
+        # il rendait tout flux.xml illisible pour les lecteurs RSS
+        article = {"titre": "Titre\x01 avec\x0b contrôle", "url": "https://exemple.fr/1", "note": 5,
+                   "date": "2026-10-09T12:00:00+00:00", "resume": "Résumé\x1b.", "source": "Test",
+                   "tags": ["LLM"]}
+        flux = feedparser.parse(generer_site.creer_flux_rss([article]))
+        self.assertFalse(flux.bozo)
+        self.assertEqual(flux.entries[0].title, "Titre avec contrôle")
 
 
 class TestReseau(unittest.TestCase):
@@ -771,6 +878,66 @@ class TestInjectionDeConsignes(unittest.TestCase):
         requete, _ = self.envoyer(ia.appeler_gemini, reponse)
         self.assertNotIn("CLE-SECRETE", requete.full_url)
         self.assertEqual(requete.get_header("X-goog-api-key"), "CLE-SECRETE")
+
+
+class LecteurPage(html.parser.HTMLParser):
+    """Relève dans une page HTML ce qui compte pour la Content-Security-Policy."""
+
+    def __init__(self):
+        super().__init__()
+        self.csp = []              # contenu des balises meta Content-Security-Policy
+        self.scripts = []          # attribut src de chaque <script>
+        self.texte_script = ""     # texte écrit entre <script> et </script>
+        self.interdits = []        # attributs on...= (onclick...) et style=
+        self.dans_script = False
+
+    def handle_starttag(self, balise, attributs):
+        attributs = dict(attributs)
+        if balise == "meta" and (attributs.get("http-equiv") or "").lower() == "content-security-policy":
+            self.csp.append(attributs.get("content") or "")
+        if balise == "script":
+            self.scripts.append(attributs.get("src"))
+            self.dans_script = True
+        self.interdits += [nom for nom in attributs if nom.startswith("on") or nom == "style"]
+
+    def handle_endtag(self, balise):
+        if balise == "script":
+            self.dans_script = False
+
+    def handle_data(self, texte):
+        if self.dans_script:
+            self.texte_script += texte.strip()
+
+
+class TestSecuriteSite(unittest.TestCase):
+    """Le site Pages : chaque page porte une Content-Security-Policy qu'elle respecte elle-même."""
+
+    DOSSIER = Path(__file__).parent / "docs"
+
+    def test_chaque_page_a_une_csp_stricte(self):
+        pages = sorted(self.DOSSIER.glob("*.html"))
+        self.assertEqual([page.name for page in pages], ["index.html", "methodologie.html"])
+        for page in pages:
+            with self.subTest(page=page.name):
+                lecteur = LecteurPage()
+                lecteur.feed(page.read_text(encoding="utf-8"))
+                self.assertEqual(len(lecteur.csp), 1)
+                directives = {d.split()[0]: d.split()[1:] for d in lecteur.csp[0].split(";") if d.strip()}
+                self.assertEqual(directives["default-src"], ["'none'"])
+                self.assertEqual(directives["script-src"], ["'self'"])  # ni 'unsafe-inline', ni ailleurs
+                self.assertEqual(directives["base-uri"], ["'none'"])
+
+    def test_aucun_script_ni_style_ecrit_dans_les_pages(self):
+        # La CSP bloquerait un script en ligne, un onclick= ou un style= : la page serait cassée
+        for page in sorted(self.DOSSIER.glob("*.html")):
+            with self.subTest(page=page.name):
+                lecteur = LecteurPage()
+                lecteur.feed(page.read_text(encoding="utf-8"))
+                self.assertEqual(lecteur.texte_script, "")
+                self.assertEqual(lecteur.interdits, [])
+                self.assertTrue(lecteur.scripts)
+                for src in lecteur.scripts:
+                    self.assertTrue((self.DOSSIER / src).is_file(), src)
 
 
 if __name__ == "__main__":

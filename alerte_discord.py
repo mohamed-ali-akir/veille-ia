@@ -140,11 +140,36 @@ def envoyer_sur_discord(url_webhook, message):
     )
     try:
         with urllib.request.urlopen(requete, timeout=30) as reponse:
-            return json.loads(lire_reponse(reponse))
+            contenu = lire_reponse(reponse)
     except urllib.error.HTTPError as erreur:
         print(f"Erreur Discord {erreur.code} : {lire_erreur(erreur)}")
+        return None
     except ERREURS_RESEAU as erreur:
         print(f"Discord injoignable : {erreur}")
+        return None
+
+    # Ici le message est PARTI. Même si la réponse est illisible, on ne renvoie pas None :
+    # l'appelant croirait à un échec et renverrait l'article en double au prochain lancement.
+    try:
+        message_cree = json.loads(contenu)
+    except ValueError:
+        message_cree = None
+    if not isinstance(message_cree, dict):
+        print("Réponse de Discord illisible : message envoyé, identifiant inconnu.")
+        return {"envoye": True}
+    return message_cree
+
+
+def identifiant_discord(message, cle):
+    """
+    Renvoie l'identifiant message[cle] s'il a la forme d'un identifiant Discord
+    (des chiffres), sinon None. La réponse vient d'Internet : une clé absente ne
+    doit pas faire planter le script après l'envoi, et une valeur bizarre ne doit
+    pas finir dans une adresse de l'API (favoris.py y met l'identifiant du salon).
+    """
+    valeur = message.get(cle)
+    if isinstance(valeur, str) and valeur.isascii() and valeur.isdigit() and len(valeur) <= 25:
+        return valeur
     return None
 
 
@@ -194,14 +219,20 @@ def main():
             break  # Discord a un problème : on réessaiera au prochain lancement
 
         # On garde l'identifiant du message et du salon, pour lire les réactions plus tard,
-        # et on note l'article comme envoyé pour ne jamais le renvoyer
+        # et on note l'article comme envoyé pour ne jamais le renvoyer. S'il manque l'un
+        # des deux, on ne garde aucun des deux (pas d'étoile possible sur cet article),
+        # mais l'article reste noté comme envoyé.
+        message_id = identifiant_discord(message_envoye, "id")
+        canal_id = identifiant_discord(message_envoye, "channel_id")
+        if message_id is None or canal_id is None:
+            message_id = canal_id = None
         connexion.execute(
             """
             UPDATE articles
             SET alerte_envoyee = 1, discord_message_id = ?, discord_canal_id = ?
             WHERE id = ?
             """,
-            (message_envoye["id"], message_envoye["channel_id"], article["id"]),
+            (message_id, canal_id, article["id"]),
         )
         connexion.commit()
         envoyes += 1

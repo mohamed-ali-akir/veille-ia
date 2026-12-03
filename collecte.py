@@ -54,6 +54,10 @@ DELAI_MAX = 20
 # n'a pas changé depuis le dernier téléchargement (code HTTP 304)
 PAS_DE_NOUVEAUTE = "pas de nouveauté"
 
+# Longueur maximum de l'adresse d'un article. Discord refuse une carte dont le lien dépasse
+# 2048 caractères : un seul article trop long bloquait toutes les alertes suivantes.
+LONGUEUR_MAX_URL = 2000
+
 
 # ---------- Fonctions ----------
 
@@ -78,7 +82,10 @@ def date_de_publication(entree):
     """Renvoie la date de publication de l'article au format texte."""
     date = entree.get("published_parsed") or entree.get("updated_parsed")
     if date:
-        return datetime(*date[:6], tzinfo=timezone.utc).isoformat()
+        try:
+            return datetime(*date[:6], tzinfo=timezone.utc).isoformat()
+        except (TypeError, ValueError, OverflowError):
+            return None  # date impossible (an 0, seconde 60...) : avant, toute la collecte plantait
     return None
 
 
@@ -97,7 +104,11 @@ def est_lien_web(url):
     Un flux piraté pourrait fournir "javascript:..." à la place de l'adresse de l'article :
     ce lien exécuterait du code chez le visiteur qui clique dessus, donc on refuse l'article.
     """
-    if not isinstance(url, str):
+    if not isinstance(url, str) or len(url) > LONGUEUR_MAX_URL:
+        return False
+    # Caractères invisibles (retour à la ligne...) : urlsplit les retire sans rien dire, mais ils
+    # restaient dans l'adresse enregistrée et pouvaient casser un lien Markdown [texte](adresse)
+    if any(ord(caractere) < 32 or ord(caractere) == 127 for caractere in url):
         return False
     try:
         morceaux = urlsplit(url)

@@ -110,11 +110,27 @@ def lire_essentiel(connexion):
     }
 
 
+def texte_xml(texte):
+    """
+    Retire les caractères interdits en XML 1.0 (caractères de contrôle comme U+0001).
+    ElementTree les écrirait tels quels : un seul titre qui en contient (par exemple
+    "&#1;" dans un flux, décodé par html.unescape) rendait tout flux.xml illisible.
+    """
+    return "".join(
+        caractere for caractere in texte
+        if caractere in "\t\n\r"
+        or 0x20 <= ord(caractere) <= 0xD7FF
+        or 0xE000 <= ord(caractere) <= 0xFFFD
+        or ord(caractere) >= 0x10000
+    )
+
+
 def creer_flux_rss(articles):
     """
     Fabrique le flux RSS (format XML) des articles importants.
     ElementTree échappe automatiquement les caractères spéciaux
-    (< > &) : un titre bizarre ne peut pas "casser" le fichier XML.
+    (< > &) ; texte_xml retire ceux qu'il ne sait pas écrire :
+    un titre bizarre ne peut pas "casser" le fichier XML.
     """
     rss = ET.Element("rss", version="2.0")
     canal = ET.SubElement(rss, "channel")
@@ -129,16 +145,16 @@ def creer_flux_rss(articles):
     importants = [article for article in articles if article["note"] >= NOTE_MINIMALE_FLUX]
     for article in importants[:NOMBRE_ARTICLES_FLUX]:
         item = ET.SubElement(canal, "item")
-        ET.SubElement(item, "title").text = article["titre"]
-        ET.SubElement(item, "link").text = article["url"]
+        ET.SubElement(item, "title").text = texte_xml(article["titre"])
+        ET.SubElement(item, "link").text = texte_xml(article["url"])
         # guid = identifiant unique : les lecteurs RSS s'en servent contre les doublons
-        ET.SubElement(item, "guid").text = article["url"]
+        ET.SubElement(item, "guid").text = texte_xml(article["url"])
         ET.SubElement(item, "pubDate").text = format_datetime(
             datetime.fromisoformat(article["date"]))
-        ET.SubElement(item, "description").text = (
+        ET.SubElement(item, "description").text = texte_xml(
             f"{article['resume']}\n\n{etoiles(article['note'])} · {article['source']}")
         for tag in article["tags"]:
-            ET.SubElement(item, "category").text = tag
+            ET.SubElement(item, "category").text = texte_xml(tag)
 
     ET.indent(rss)  # met en forme le XML (retours à la ligne, indentation)
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(rss, encoding="unicode")
