@@ -533,6 +533,67 @@ class TestEssentiel(unittest.TestCase):
              mock.patch("sys.argv", ["essentiel.py", "--forcer"]), mock.patch("builtins.print"):
             essentiel.main()  # ne doit lever aucune erreur : synthèse reportée
 
+    def test_synthese_pas_recue_par_discord_renvoyee(self):
+        # Avant : la synthèse était enregistrée puis envoyée ; si Discord la refusait, elle
+        # n'y arrivait jamais (la suivante n'était écrite que 7 jours plus tard)
+        dossier = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(dossier.cleanup)
+        fichier = Path(dossier.name) / "veille.db"
+        connexion = base.ouvrir_base(fichier)
+        for numero in range(1, 6):
+            connexion.execute(
+                "INSERT INTO articles (titre, url, source, date_collecte, note) VALUES (?, ?, 'Test', ?, 5)",
+                (f"Titre {numero}", f"https://exemple.fr/{numero}", datetime.now().astimezone().isoformat()))
+        connexion.commit()
+        connexion.close()
+
+        def ia_factice(consigne, donnees, cle, schema):
+            return {"introduction": "Semaine chargée.",
+                    "points": [{"texte": f"Point {numero}", "id": numero} for numero in (1, 2, 3)]}
+
+        def lancer(envoyer, arguments=("essentiel.py",)):
+            with mock.patch.dict("os.environ", {"DISCORD_WEBHOOK_URL": "https://exemple.test"}), \
+                 mock.patch("essentiel.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)), \
+                 mock.patch("essentiel.choisir_ia", return_value=("Gemini", ia_factice, "cle")), \
+                 mock.patch("essentiel.envoyer_sur_discord", envoyer), \
+                 mock.patch("sys.argv", list(arguments)), mock.patch("builtins.print"):
+                essentiel.main()
+
+        lancer(mock.Mock(return_value=None))           # Discord en panne
+        envoyer = mock.Mock(return_value={"id": "1"})
+        lancer(envoyer)                                 # lancement suivant : synthèse renvoyée
+        envoyer.assert_called_once()
+        self.assertIn("Point 1", envoyer.call_args.args[1]["embeds"][0]["description"])
+        encore = mock.Mock(return_value={"id": "2"})
+        lancer(encore)                                  # elle est arrivée : plus rien à renvoyer
+        encore.assert_not_called()
+        connexion = base.ouvrir_base(fichier)
+        self.assertEqual(connexion.execute("SELECT COUNT(*) FROM essentiels").fetchone()[0], 1)
+        connexion.close()
+
+    def test_anciennes_syntheses_jamais_renvoyees(self):
+        # Une base d'avant la colonne envoyee_discord : ses synthèses sont déjà parties
+        dossier = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(dossier.cleanup)
+        fichier = Path(dossier.name) / "veille.db"
+        ancienne = sqlite3.connect(fichier)
+        ancienne.execute("CREATE TABLE essentiels (id INTEGER PRIMARY KEY AUTOINCREMENT, date_creation TEXT"
+                         " NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL, introduction TEXT NOT NULL,"
+                         " points TEXT NOT NULL)")
+        maintenant = datetime.now(timezone.utc).isoformat()
+        ancienne.execute("INSERT INTO essentiels (date_creation, debut, fin, introduction, points) "
+                         "VALUES (?, ?, ?, 'Semaine.', '[]')", (maintenant, maintenant, maintenant))
+        ancienne.commit()
+        ancienne.close()
+        envoyer = mock.Mock()
+        with mock.patch("builtins.print"):
+            connexion = base.ouvrir_base(fichier)
+        with mock.patch("essentiel.envoyer_sur_discord", envoyer), mock.patch("builtins.print"):
+            essentiel.renvoyer_synthese_en_attente(connexion, "https://exemple.test")
+        self.assertEqual(connexion.execute("SELECT envoyee_discord FROM essentiels").fetchone()[0], 1)
+        connexion.close()
+        envoyer.assert_not_called()
+
 
 class TestFavoris(unittest.TestCase):
     """Bonus : les réactions ⭐ de Discord deviennent des favoris."""

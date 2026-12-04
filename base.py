@@ -20,7 +20,7 @@ from pathlib import Path
 FICHIER_BDD = Path(__file__).parent / "data" / "veille.db"
 
 # Seuls types acceptés quand la migration ajoute une colonne (voir ajouter_colonne_si_absente)
-TYPES_AUTORISES = ("TEXT", "INTEGER NOT NULL DEFAULT 0")
+TYPES_AUTORISES = ("TEXT", "INTEGER NOT NULL DEFAULT 0", "INTEGER NOT NULL DEFAULT 1")
 
 
 def ouvrir_base(fichier=FICHIER_BDD):
@@ -75,7 +75,8 @@ def ouvrir_base(fichier=FICHIER_BDD):
             debut         TEXT NOT NULL,  -- début de la période résumée
             fin           TEXT NOT NULL,  -- fin de la période résumée
             introduction  TEXT NOT NULL,  -- la grande tendance de la semaine
-            points        TEXT NOT NULL   -- les points clés, au format JSON
+            points        TEXT NOT NULL,  -- les points clés, au format JSON
+            envoyee_discord INTEGER NOT NULL DEFAULT 1  -- 0 = envoi sur Discord à refaire
         )
     """)
 
@@ -100,6 +101,9 @@ def ouvrir_base(fichier=FICHIER_BDD):
     ajouter_colonne_si_absente(connexion, "articles", "favori", "INTEGER NOT NULL DEFAULT 0")
     ajouter_colonne_si_absente(connexion, "articles", "discord_favori_message_id", "TEXT")
     ajouter_colonne_si_absente(connexion, "articles", "essais_ia", "INTEGER NOT NULL DEFAULT 0")
+    # Valeur 1 par défaut : les synthèses déjà en base sont considérées comme envoyées,
+    # pour qu'aucune ancienne synthèse ne reparte sur Discord à l'ajout de la colonne
+    ajouter_colonne_si_absente(connexion, "essentiels", "envoyee_discord", "INTEGER NOT NULL DEFAULT 1")
 
     # INDEX : comme l'index à la fin d'un livre, il permet à SQLite de trouver des
     # lignes sans relire toute la table. On en crée un pour les colonnes qui servent

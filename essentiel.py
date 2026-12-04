@@ -10,7 +10,8 @@ toujours vérifier ce que l'IA affirme.
 La synthèse est :
   - enregistrée dans la base (table "essentiels"),
   - affichée en haut du site (exportée par generer_site.py),
-  - envoyée sur Discord (si DISCORD_WEBHOOK_URL existe).
+  - envoyée sur Discord (si DISCORD_WEBHOOK_URL existe), et
+    renvoyée au lancement suivant si Discord ne l'a pas reçue.
 
 Pour le lancer :  py essentiel.py           -> seulement si la dernière
                                                synthèse a plus de 7 jours
@@ -208,11 +209,44 @@ def creer_message_discord(essentiel, debut, fin):
     }
 
 
+def envoyer_synthese(connexion, url_webhook, identifiant, essentiel, debut, fin):
+    """Envoie une synthèse enregistrée sur Discord, et la note envoyée si Discord l'a reçue."""
+    if not envoyer_sur_discord(url_webhook, creer_message_discord(essentiel, debut, fin)):
+        print("Synthèse pas envoyée sur Discord : nouvel essai au prochain lancement.")
+        return
+    connexion.execute("UPDATE essentiels SET envoyee_discord = 1 WHERE id = ?", (identifiant,))
+    connexion.commit()
+    print("\nSynthèse envoyée sur Discord.")
+
+
+def renvoyer_synthese_en_attente(connexion, url_webhook):
+    """
+    Renvoie sur Discord la dernière synthèse de moins de JOURS jours dont l'envoi a échoué.
+    Avant, une synthèse refusée par Discord (panne, webhook injoignable) n'y arrivait jamais :
+    elle était déjà enregistrée, et la suivante n'était écrite que 7 jours plus tard.
+    """
+    limite = (datetime.now(timezone.utc) - timedelta(days=JOURS)).isoformat()
+    ligne = connexion.execute(
+        "SELECT id, debut, fin, introduction, points FROM essentiels "
+        "WHERE envoyee_discord = 0 AND date_creation >= ? ORDER BY date_creation DESC LIMIT 1",
+        (limite,),
+    ).fetchone()
+    if ligne is None:
+        return
+    print("Une synthèse n'a pas pu être envoyée sur Discord : nouvel essai.")
+    essentiel = {"introduction": ligne["introduction"], "points": json.loads(ligne["points"])}
+    envoyer_synthese(connexion, url_webhook, ligne["id"], essentiel,
+                     datetime.fromisoformat(ligne["debut"]), datetime.fromisoformat(ligne["fin"]))
+
+
 # ---------- Programme principal ----------
 
 def main():
     forcer = "--forcer" in sys.argv
     connexion = ouvrir_base()
+    url_webhook = os.environ.get("DISCORD_WEBHOOK_URL")
+    if url_webhook:
+        renvoyer_synthese_en_attente(connexion, url_webhook)
 
     if not forcer and derniere_synthese_recente(connexion):
         print(f"La dernière synthèse a moins de {JOURS} jours : rien à faire.")
@@ -253,24 +287,25 @@ def main():
         connexion.close()
         return
 
-    connexion.execute(
+    # envoyee_discord = 0 : la synthèse reste « à envoyer » tant que Discord ne l'a pas reçue
+    # (sans webhook, il n'y a rien à envoyer : 1)
+    curseur = connexion.execute(
         """
-        INSERT INTO essentiels (date_creation, debut, fin, introduction, points)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO essentiels (date_creation, debut, fin, introduction, points, envoyee_discord)
+        VALUES (?, ?, ?, ?, ?, ?)
         """,
         (fin.isoformat(), debut.isoformat(), fin.isoformat(), essentiel["introduction"],
-         json.dumps(essentiel["points"], ensure_ascii=False)),
+         json.dumps(essentiel["points"], ensure_ascii=False), 0 if url_webhook else 1),
     )
     connexion.commit()
-    connexion.close()
 
     print(f"\n{essentiel['introduction']}\n")
     for numero, point in enumerate(essentiel["points"], start=1):
         print(f"  {numero}. {point['texte']}\n     -> {point['source']}")
 
-    url_webhook = os.environ.get("DISCORD_WEBHOOK_URL")
-    if url_webhook and envoyer_sur_discord(url_webhook, creer_message_discord(essentiel, debut, fin)):
-        print("\nSynthèse envoyée sur Discord.")
+    if url_webhook:
+        envoyer_synthese(connexion, url_webhook, curseur.lastrowid, essentiel, debut, fin)
+    connexion.close()
 
 
 if __name__ == "__main__":
