@@ -72,7 +72,9 @@ def nettoyer_texte(texte):
     """Enlève les balises HTML d'un texte et le raccourcit."""
     if not texte:
         return None
-    texte = re.sub(r"<[^>]+>", " ", texte)   # supprime les balises <...>
+    # Supprime les balises <...>. [^<>] et pas [^>] : avec [^>], une longue suite de « < » sans
+    # « > » était relue depuis chaque « < » (40 000 caractères : 0,5 s ; un flux de 5 Mo : des heures)
+    texte = re.sub(r"<[^<>]+>", " ", texte)
     texte = html.unescape(texte)             # transforme &amp; en &, etc.
     texte = re.sub(r"\s+", " ", texte).strip()  # supprime les espaces en trop
     return texte[:1000]                      # garde 1000 caractères maximum

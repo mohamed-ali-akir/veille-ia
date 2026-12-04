@@ -17,6 +17,7 @@ import io
 import json
 import sqlite3
 import tempfile
+import time
 import unittest
 import urllib.error
 from datetime import datetime, timedelta, timezone
@@ -53,6 +54,14 @@ class TestNettoyage(unittest.TestCase):
 
     def test_limite_a_1000_caracteres(self):
         self.assertEqual(len(collecte.nettoyer_texte("a" * 5000)), 1000)
+
+    def test_suite_de_chevrons_sans_fin_rapide(self):
+        # Un résumé piégé fait de « < » sans « > » : avant, 200 000 caractères prenaient plus
+        # de 10 secondes (le temps quadruplait quand la longueur doublait), un flux de 5 Mo des heures
+        debut = time.perf_counter()
+        collecte.nettoyer_texte("<" * 200_000)
+        collecte.nettoyer_texte("<a" * 100_000)
+        self.assertLess(time.perf_counter() - debut, 1)
 
 
 class TestAge(unittest.TestCase):
