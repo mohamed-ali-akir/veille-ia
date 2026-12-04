@@ -58,6 +58,11 @@ PAS_DE_NOUVEAUTE = "pas de nouveauté"
 # 2048 caractères : un seul article trop long bloquait toutes les alertes suivantes.
 LONGUEUR_MAX_URL = 2000
 
+# Nombre maximum de nouveaux articles enregistrés par flux et par lancement. Le plus grand
+# nombre vu dans la vraie base est 71 (premier lancement) ; un flux piégé de 5 Mo pouvait
+# en ajouter des dizaines de milliers d'un coup, à analyser puis à afficher sur le site.
+MAX_NOUVEAUX_PAR_FLUX = 200
+
 
 # ---------- Fonctions ----------
 
@@ -125,6 +130,20 @@ def est_lien_web(url):
     except ValueError:
         return False  # adresse mal formée
     return morceaux.scheme in ("http", "https") and bool(morceaux.netloc)
+
+
+def etiquette_valide(valeur):
+    """
+    Renvoie l'étiquette (en-tête ETag ou Last-Modified) reçue d'un site si elle peut être
+    renvoyée telle quelle au téléchargement suivant, sinon None (téléchargement complet).
+    Elle vient d'Internet : un retour à la ligne ou un caractère de contrôle dedans faisait
+    lever une ValueError par Python au moment de la renvoyer, et toute la collecte plantait.
+    """
+    if not isinstance(valeur, str) or len(valeur) > 200:
+        return None
+    if any(ord(caractere) < 32 or ord(caractere) > 126 for caractere in valeur):
+        return None
+    return valeur
 
 
 def lire_cache(connexion, url):
@@ -216,6 +235,9 @@ def collecter_source(connexion, source):
     maintenant = datetime.now(timezone.utc).isoformat()
 
     for entree in flux.entries:
+        if nouveaux >= MAX_NOUVEAUX_PAR_FLUX:
+            print(f"  {source['nom']} : plus de {MAX_NOUVEAUX_PAR_FLUX} nouveaux articles, la suite est ignorée")
+            break
         url = entree.get("link")
         titre = entree.get("title")
         if not url or not titre:
@@ -258,7 +280,8 @@ def collecter_source(connexion, source):
     # avant, on ne risque pas d'avoir les étiquettes sans les articles qui vont avec.
     connexion.execute(
         "INSERT OR REPLACE INTO cache_flux (url, etag, last_modified) VALUES (?, ?, ?)",
-        (source["url"], entetes.get("ETag"), entetes.get("Last-Modified")),
+        (source["url"], etiquette_valide(entetes.get("ETag")),
+         etiquette_valide(entetes.get("Last-Modified"))),
     )
     connexion.commit()
     return nouveaux

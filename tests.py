@@ -200,6 +200,16 @@ class TestDoublons(unittest.TestCase):
         ]), 1)
         connexion.close()
 
+    def test_nombre_de_nouveaux_articles_borne_par_flux(self):
+        # Un flux piégé de 5 Mo peut contenir des dizaines de milliers d'articles : avant,
+        # ils étaient tous enregistrés (puis analysés et affichés sur le site)
+        connexion = base.ouvrir_base(":memory:")
+        articles = [(f"https://exemple.test/{numero}", f"Article {numero}") for numero in range(1000)]
+        with mock.patch("builtins.print"):
+            self.assertEqual(self.collecter(connexion, "Site A", articles), 200)
+        self.assertEqual(connexion.execute("SELECT COUNT(*) FROM articles").fetchone()[0], 200)
+        connexion.close()
+
 
 class TestTelechargementConditionnel(unittest.TestCase):
     """Étape 1 : un flux qui n'a pas changé n'est pas téléchargé une deuxième fois."""
@@ -230,6 +240,19 @@ class TestTelechargementConditionnel(unittest.TestCase):
         requete = urlopen.call_args_list[1].args[0]
         self.assertEqual(requete.get_header("If-none-match"), '"v1"')
         self.assertEqual(requete.get_header("If-modified-since"), "Sat, 28 Nov 2026 10:00:00 GMT")
+        connexion.close()
+
+    def test_etiquette_illisible_pas_renvoyee(self):
+        # Un ETag avec un retour à la ligne : avant, il était enregistré tel quel, et Python
+        # levait une ValueError en le renvoyant au téléchargement suivant (collecte plantée)
+        connexion = base.ouvrir_base(":memory:")
+        source = {"nom": "Test", "url": "https://exemple.test/flux"}
+        reponse = self.reponse_flux()
+        reponse.__enter__.return_value.headers = {"Content-Type": "application/rss+xml",
+                                                  "ETag": '"v1"\nX-Piege: 1', "Last-Modified": "\x00"}
+        with mock.patch("urllib.request.urlopen", return_value=reponse):
+            collecte.collecter_source(connexion, source)
+        self.assertEqual(collecte.lire_cache(connexion, source["url"]), (None, None))
         connexion.close()
 
     def test_premier_telechargement_sans_etiquette(self):
