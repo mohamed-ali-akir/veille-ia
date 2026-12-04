@@ -102,6 +102,11 @@ function ajouterTexteSurligne(element, texte, mots) {
             debut = texteNormalise.indexOf(mot, debut + mot.length);
         }
     }
+    // Un accent écrit à part (lettre + accent combinant, forme NFD) disparaît à la normalisation :
+    // il prend la marque de sa lettre. Avant, le <mark> s'arrêtait avant lui et le détachait.
+    for (let i = 1; i < texte.length; i++) {
+        if (normaliser(texte[i]) === "") aSurligner[i] = aSurligner[i - 1];
+    }
 
     // 3. On découpe le texte en morceaux normaux et morceaux surlignés
     let morceau = "";

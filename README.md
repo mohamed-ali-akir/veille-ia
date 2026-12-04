@@ -62,6 +62,7 @@ Sous Linux (GitHub Actions), on remplace `py` par `python`.
 
 ```bash
 py -m unittest -v tests                 # tous les tests (ou : py tests.py)
+node --test tests_site.mjs              # tests du JavaScript du site (surlignage de la recherche)
 ```
 
 Les tests tournent **sans internet et sans clé d'API** : les réponses du réseau sont imitées.
@@ -70,7 +71,7 @@ le filtre par mots-clés, la vérification des réponses de l'IA, la séparation
 les messages Discord (mentions, caractères spéciaux), la base (migration, noms de colonnes), le flux RSS,
 les pannes réseau, les favoris et la Content-Security-Policy des pages du site.
 
-Ils sont lancés par `tests.yml` à chaque push et pull request, et par `veille.yml` avant chaque veille :
+Ils sont lancés par `tests.yml` à chaque push et pull request (avec ceux du site), et par `veille.yml` avant chaque veille :
 si un test échoue, la veille ne tourne pas.
 
 ## Architecture
@@ -128,6 +129,7 @@ veille-ia/
 ├── chercher.py            recherche en ligne de commande (secours)
 ├── synthese.py            brouillon de synthèse mensuelle → syntheses/
 ├── tests.py               tests automatiques
+├── tests_site.mjs         tests du JavaScript du site (Node, sans navigateur)
 ├── data/veille.db         la base de données (branche data)
 ├── docs/                  le site web (publié par GitHub Pages)
 │   ├── index.html         page de recherche
