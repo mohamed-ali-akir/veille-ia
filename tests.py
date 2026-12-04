@@ -326,6 +326,16 @@ class TestEssaisIA(unittest.TestCase):
         essais = self.connexion.execute("SELECT SUM(essais_ia) FROM articles").fetchone()[0]
         self.assertEqual(essais, 0)
 
+    def test_reponse_en_utf8_invalide_ne_plante_pas(self):
+        # Avant : json.loads levait UnicodeDecodeError, qui n'était pas attrapée,
+        # et tout le tri s'arrêtait. C'est maintenant un essai raté de l'article.
+        fausse = mock.MagicMock()
+        fausse.__enter__.side_effect = lambda: io.BytesIO(b'{"candidates": "\xe9t\xe9"}')
+        with mock.patch("urllib.request.urlopen", return_value=fausse):
+            self.lancer_phase_2(mock.Mock(side_effect=ia.appeler_gemini))
+        essais = self.connexion.execute("SELECT SUM(essais_ia) FROM articles").fetchone()[0]
+        self.assertEqual(essais, 5)
+
     def test_reponse_correcte_enregistree(self):
         fausse_ia = mock.Mock(return_value={"resume": "Un résumé.", "tags": ["LLM"], "note": 4,
                                             "justification": "Utile."})
@@ -476,6 +486,22 @@ class TestEssentiel(unittest.TestCase):
                              '{"texte": "C", "id": 3}, {"texte": "D", "id": 4}]}')
         resultat = essentiel.valider_essentiel(reponse, self.ARTICLES)
         self.assertEqual([point["id"] for point in resultat["points"]], [2, 3, 4])
+
+    def test_reponse_en_utf8_invalide_ne_plante_pas(self):
+        # Avant : UnicodeDecodeError n'était pas attrapée et le script plantait
+        connexion = base.ouvrir_base(":memory:")
+        for numero in range(1, 6):
+            connexion.execute(
+                "INSERT INTO articles (titre, url, source, date_collecte, note) VALUES (?, ?, 'Test', ?, 5)",
+                (f"Titre {numero}", f"https://exemple.fr/{numero}", datetime.now().astimezone().isoformat()))
+        connexion.commit()
+        fausse = mock.MagicMock()
+        fausse.__enter__.return_value = io.BytesIO(b'{"candidates": "\xe9t\xe9"}')
+        with mock.patch("essentiel.ouvrir_base", return_value=connexion), \
+             mock.patch("essentiel.choisir_ia", return_value=("Gemini", ia.appeler_gemini, "cle")), \
+             mock.patch("urllib.request.urlopen", return_value=fausse), \
+             mock.patch("sys.argv", ["essentiel.py", "--forcer"]), mock.patch("builtins.print"):
+            essentiel.main()  # ne doit lever aucune erreur : synthèse reportée
 
 
 class TestFavoris(unittest.TestCase):

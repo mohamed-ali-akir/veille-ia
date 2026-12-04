@@ -22,7 +22,6 @@ Pour le lancer :  py tri.py
 =============================================================
 """
 
-import json
 import re
 import time
 from pathlib import Path
@@ -286,8 +285,10 @@ def phase_2_ia(connexion):
                       "on reprendra au prochain lancement.")
                 break
             continue
-        except (KeyError, IndexError, TypeError, json.JSONDecodeError) as erreur:
-            # L'API a répondu, mais pas au format attendu (réponse vide, bloquée...)
+        except (KeyError, IndexError, TypeError, ValueError) as erreur:
+            # L'API a répondu, mais pas au format attendu (réponse vide, bloquée...).
+            # ValueError couvre le JSON invalide ET l'UTF-8 invalide (UnicodeDecodeError),
+            # qui faisait planter tout le tri.
             print(f"  [ERREUR] {article['titre'][:60]} : {erreur}")
             pannes_de_suite = 0
             noter_essai_rate(connexion, article)

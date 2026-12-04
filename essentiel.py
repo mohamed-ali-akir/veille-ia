@@ -233,8 +233,8 @@ def main():
         print(f"Erreur de l'API ({erreur.code}) : synthèse reportée au prochain lancement.")
         connexion.close()
         return
-    except (*ERREURS_RESEAU, KeyError, IndexError, TypeError,
-            json.JSONDecodeError) as erreur:
+    # ValueError : JSON invalide, mais aussi UTF-8 invalide (UnicodeDecodeError)
+    except (*ERREURS_RESEAU, KeyError, IndexError, TypeError, ValueError) as erreur:
         print(f"Erreur : {erreur}. Synthèse reportée au prochain lancement.")
         connexion.close()
         return
