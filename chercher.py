@@ -29,13 +29,17 @@ def main():
     if len(sys.argv) > 1:
         mot = " ".join(sys.argv[1:])
         print(f'Recherche de "{mot}"...\n')
-        motif = f"%{mot}%"  # LIKE '%mot%' = "contient le mot"
+        # LIKE '%mot%' = "contient le mot". Dans LIKE, % et _ sont des jokers : on les fait
+        # précéder de \ (déclaré par ESCAPE) pour chercher "50%" ou "gpt_4" tels quels
+        mot_echappe = mot.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        motif = f"%{mot_echappe}%"
         articles = connexion.execute(
             """
             SELECT titre, source, date_publication, url, note, resume FROM articles
             WHERE (note IS NULL OR note >= 1)
-              AND (titre LIKE ? OR description LIKE ? OR resume LIKE ? OR tags LIKE ?)
-            ORDER BY date_publication DESC
+              AND (titre LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\'
+                   OR resume LIKE ? ESCAPE '\\' OR tags LIKE ? ESCAPE '\\')
+            ORDER BY COALESCE(date_publication, date_collecte) DESC
             LIMIT 20
             """,
             (motif, motif, motif, motif),
@@ -46,7 +50,7 @@ def main():
             """
             SELECT titre, source, date_publication, url, note, resume FROM articles
             WHERE note >= 1
-            ORDER BY date_publication DESC
+            ORDER BY COALESCE(date_publication, date_collecte) DESC
             LIMIT 10
             """
         ).fetchall()
@@ -58,7 +62,8 @@ def main():
         return
 
     for article in articles:
-        jour = (article["date_publication"] or "date inconnue")[:10]
+        # [:10] garde AAAA-MM-JJ ; avant, il coupait aussi « date inconnue » en « date incon »
+        jour = article["date_publication"][:10] if article["date_publication"] else "date inconnue"
         note = f"{article['note']}/5" if article["note"] else "pas encore noté"
         print(f"- [{jour}] {article['titre']}  ({note})")
         if article["resume"]:

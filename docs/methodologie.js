@@ -8,7 +8,11 @@
    ============================================================= */
 
 fetch("articles.json", { cache: "no-cache" })
-    .then(reponse => reponse.json())
+    .then(reponse => {
+        // Une page d'erreur (404...) n'est pas du JSON : on s'arrête tout de suite
+        if (!reponse.ok) throw new Error(`articles.json : erreur ${reponse.status}`);
+        return reponse.json();
+    })
     .then(donnees => {
         const stats = donnees.statistiques;
         document.getElementById("stat-collectes").textContent = stats.collectes;
@@ -37,4 +41,14 @@ fetch("articles.json", { cache: "no-cache" })
             }
             tableau.appendChild(ligne);
         }
+    })
+    .catch(() => {
+        // Fichier absent ou illisible : avant, l'erreur passait inaperçue et le tableau
+        // restait vide sans explication. On le dit dans le tableau, comme le fait app.js.
+        const ligne = document.createElement("tr");
+        const cellule = document.createElement("td");
+        cellule.colSpan = 3;
+        cellule.textContent = "Impossible de charger les chiffres (fichier articles.json introuvable).";
+        ligne.appendChild(cellule);
+        document.getElementById("tableau-sources").replaceChildren(ligne);
     });

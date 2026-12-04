@@ -66,6 +66,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Récupérer la base (branche data)
+        id: base
         if: ${{ steps.verification.outputs.libre == 'true' }}
         run: |
           git fetch --depth=1 origin +refs/heads/data:refs/remotes/origin/data
@@ -92,9 +93,12 @@ jobs:
       # Le second argument du script de sauvegarde est la version de la branche data lue
       # au départ : si elle a changé entre-temps, la sauvegarde est refusée au lieu
       # d'écraser le travail plus récent avec une base périmée.
+      # "steps.base.outcome" : si la base n'a pas pu être récupérée, il n'y a rien à
+      # sauvegarder. Avant, generer_site.py créait alors une base vide, qui remplaçait
+      # la vraie sur la branche data.
       - name: Sauvegarder si les favoris ont changé
         id: sauvegarde
-        if: ${{ !cancelled() && steps.verification.outputs.libre == 'true' }}
+        if: ${{ !cancelled() && steps.verification.outputs.libre == 'true' && steps.base.outcome == 'success' }}
         run: |
           # Même empreinte que la base de la branche data = favoris inchangés
           if [ "$(git hash-object data/veille.db)" = "$(git rev-parse origin/data:data/veille.db)" ]; then

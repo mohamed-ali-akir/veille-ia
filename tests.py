@@ -19,7 +19,7 @@ import sqlite3
 import tempfile
 import unittest
 import urllib.error
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -71,6 +71,30 @@ class TestAge(unittest.TestCase):
         self.assertEqual(collecte.date_de_publication({"published_parsed": (2026, 11, 30, 8, 0, 0)}),
                          "2026-11-30T08:00:00+00:00")
 
+    def test_date_future_traitee_comme_inconnue(self):
+        # Avant : un article daté de 2099 restait en tête du site pour toujours
+        self.assertIsNone(collecte.date_de_publication({"published_parsed": (2099, 1, 1, 0, 0, 0)}))
+        # Quelques heures d'avance (fuseau horaire du site) : la date est gardée
+        demain = (datetime.now(timezone.utc) + timedelta(hours=12)).timetuple()
+        self.assertIsNotNone(collecte.date_de_publication({"published_parsed": demain}))
+
+    def test_date_inconnue_rangee_a_la_date_de_collecte(self):
+        # Une date inconnue (ou future) ne doit pas faire passer l'article en dernier :
+        # avant, ORDER BY date_publication DESC rangeait les NULL après tous les autres
+        connexion = base.ouvrir_base(":memory:")
+        maintenant = datetime.now(timezone.utc)
+        for titre, publication in (("ancien", maintenant - timedelta(days=1)), ("recent", None)):
+            connexion.execute(
+                "INSERT INTO articles (titre, url, source, date_publication, date_collecte, note, "
+                "mots_cles) VALUES (?, ?, 'Test', ?, ?, 5, 'IA')",
+                (titre, f"https://exemple.test/{titre}",
+                 publication.isoformat() if publication else None, maintenant.isoformat()))
+        alertes = alerte_discord.lire_articles_a_envoyer(connexion)
+        self.assertEqual([article["titre"] for article in alertes], ["recent", "ancien"])
+        semaine = essentiel.lire_articles(connexion, maintenant - timedelta(days=7))
+        self.assertEqual([article["titre"] for article in semaine], ["recent", "ancien"])
+        connexion.close()
+
 
 class TestLiens(unittest.TestCase):
     """Étape 1 : seuls les vrais liens web (http ou https) sont enregistrés."""
@@ -95,6 +119,12 @@ class TestLiens(unittest.TestCase):
         # Discord refuse un lien de carte de plus de 2048 caractères
         self.assertFalse(collecte.est_lien_web("https://exemple.test/" + "a" * 2000))
         self.assertTrue(collecte.est_lien_web("https://exemple.test/" + "a" * 1900))
+
+    def test_lien_avec_espace_refuse(self):
+        # Avant : "https:// x" passait (nom de site " "), le site refusait ensuite de l'afficher
+        for url in ("https:// x", "https://exemple.test/un article", "https://exemple.test/a "):
+            self.assertFalse(collecte.est_lien_web(url), repr(url))
+        self.assertTrue(collecte.est_lien_web("https://exemple.test/un%20article"))
 
     def test_lien_sans_site_refuse(self):
         self.assertFalse(collecte.est_lien_web("https://"))
@@ -326,6 +356,16 @@ class TestEssaisIA(unittest.TestCase):
         essais = self.connexion.execute("SELECT SUM(essais_ia) FROM articles").fetchone()[0]
         self.assertEqual(essais, 0)
 
+    def test_reponse_en_utf8_invalide_ne_plante_pas(self):
+        # Avant : json.loads levait UnicodeDecodeError, qui n'était pas attrapée,
+        # et tout le tri s'arrêtait. C'est maintenant un essai raté de l'article.
+        fausse = mock.MagicMock()
+        fausse.__enter__.side_effect = lambda: io.BytesIO(b'{"candidates": "\xe9t\xe9"}')
+        with mock.patch("urllib.request.urlopen", return_value=fausse):
+            self.lancer_phase_2(mock.Mock(side_effect=ia.appeler_gemini))
+        essais = self.connexion.execute("SELECT SUM(essais_ia) FROM articles").fetchone()[0]
+        self.assertEqual(essais, 5)
+
     def test_reponse_correcte_enregistree(self):
         fausse_ia = mock.Mock(return_value={"resume": "Un résumé.", "tags": ["LLM"], "note": 4,
                                             "justification": "Utile."})
@@ -477,6 +517,22 @@ class TestEssentiel(unittest.TestCase):
         resultat = essentiel.valider_essentiel(reponse, self.ARTICLES)
         self.assertEqual([point["id"] for point in resultat["points"]], [2, 3, 4])
 
+    def test_reponse_en_utf8_invalide_ne_plante_pas(self):
+        # Avant : UnicodeDecodeError n'était pas attrapée et le script plantait
+        connexion = base.ouvrir_base(":memory:")
+        for numero in range(1, 6):
+            connexion.execute(
+                "INSERT INTO articles (titre, url, source, date_collecte, note) VALUES (?, ?, 'Test', ?, 5)",
+                (f"Titre {numero}", f"https://exemple.fr/{numero}", datetime.now().astimezone().isoformat()))
+        connexion.commit()
+        fausse = mock.MagicMock()
+        fausse.__enter__.return_value = io.BytesIO(b'{"candidates": "\xe9t\xe9"}')
+        with mock.patch("essentiel.ouvrir_base", return_value=connexion), \
+             mock.patch("essentiel.choisir_ia", return_value=("Gemini", ia.appeler_gemini, "cle")), \
+             mock.patch("urllib.request.urlopen", return_value=fausse), \
+             mock.patch("sys.argv", ["essentiel.py", "--forcer"]), mock.patch("builtins.print"):
+            essentiel.main()  # ne doit lever aucune erreur : synthèse reportée
+
 
 class TestFavoris(unittest.TestCase):
     """Bonus : les réactions ⭐ de Discord deviennent des favoris."""
@@ -544,21 +600,88 @@ class TestFavoris(unittest.TestCase):
         connexion.close()
         self.assertEqual(tuple(ligne), (1, "555"))
 
-
-    def test_copie_sans_identifiant_ne_plante_pas(self):
-        # Discord répond sans "id" (ou avec un id bizarre) : avant, KeyError après l'envoi,
-        # le favori n'était pas enregistré et sa copie repartait au lancement suivant
-        fichier = self.base_avec_alertes()
-        messages = [self.message("1", ["⭐"]), self.message("2", ["⭐"])]
+    def lancer_favoris(self, fichier, messages, envoyer=None, supprimer=None):
+        """Lance favoris.main() sans internet ; renvoie (favori, copie) des 2 alertes."""
         secrets = {"DISCORD_BOT_TOKEN": "jeton", "DISCORD_WEBHOOK_FAVORIS": "https://exemple.test"}
-        with mock.patch.dict("os.environ", secrets),              mock.patch("favoris.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)),              mock.patch("favoris.lire_messages", return_value=messages),              mock.patch("favoris.envoyer_sur_discord",
-                        side_effect=[{"channel_id": "7"}, {"id": "../../x"}]),              mock.patch("favoris.time.sleep"), mock.patch("builtins.print"):
+        with mock.patch.dict("os.environ", secrets), \
+             mock.patch("favoris.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)), \
+             mock.patch("favoris.lire_messages", return_value=messages), \
+             mock.patch("favoris.envoyer_sur_discord", side_effect=envoyer), \
+             mock.patch("favoris.supprimer_sur_discord", side_effect=supprimer), \
+             mock.patch("favoris.time.sleep"), mock.patch("builtins.print"):
             favoris.main()
         connexion = base.ouvrir_base(fichier)
         lignes = connexion.execute("SELECT favori, discord_favori_message_id FROM articles "
                                    "ORDER BY discord_message_id").fetchall()
         connexion.close()
-        self.assertEqual([tuple(ligne) for ligne in lignes], [(1, None), (1, None)])
+        return [tuple(ligne) for ligne in lignes]
+
+    def test_copie_sans_identifiant_ne_plante_pas(self):
+        # Discord répond sans "id" (ou avec un id bizarre) : avant, KeyError après l'envoi,
+        # le favori n'était pas enregistré et sa copie repartait au lancement suivant.
+        # La copie est partie : elle est notée « inconnu » pour ne pas être renvoyée.
+        fichier = self.base_avec_alertes()
+        messages = [self.message("1", ["⭐"]), self.message("2", ["⭐"])]
+        inconnu = favoris.COPIE_SANS_IDENTIFIANT
+        self.assertEqual(self.lancer_favoris(fichier, messages,
+                                             envoyer=[{"channel_id": "7"}, {"id": "../../x"}]),
+                         [(1, inconnu), (1, inconnu)])
+        # Lancement suivant : rien n'est renvoyé
+        envoyer = mock.Mock()
+        self.lancer_favoris(fichier, messages, envoyer=envoyer)
+        envoyer.assert_not_called()
+
+    def test_copie_refusee_retentee_au_lancement_suivant(self):
+        # Avant : le favori était enregistré mais sa copie, refusée par Discord, n'était
+        # jamais renvoyée (l'étoile n'était plus un « nouveau » favori)
+        fichier = self.base_avec_alertes()
+        messages = [self.message("1", ["⭐"]), self.message("2", [])]
+        self.assertEqual(self.lancer_favoris(fichier, messages, envoyer=[None]),
+                         [(1, None), (0, None)])
+        self.assertEqual(self.lancer_favoris(fichier, messages, envoyer=[{"id": "555"}]),
+                         [(1, "555"), (0, None)])
+
+    def test_suppression_refusee_retentee_au_lancement_suivant(self):
+        # Avant : l'étoile retirée passait l'article en non-favori, mais si Discord refusait
+        # de supprimer la copie, elle restait pour toujours dans #favoris
+        fichier = self.base_avec_alertes()
+        self.lancer_favoris(fichier, [self.message("1", ["⭐"]), self.message("2", [])],
+                            envoyer=[{"id": "555"}])
+        retire = [self.message("1", []), self.message("2", [])]
+        self.assertEqual(self.lancer_favoris(fichier, retire, supprimer=[False]),
+                         [(0, "555"), (0, None)])
+        supprimer = mock.Mock(return_value=True)
+        self.assertEqual(self.lancer_favoris(fichier, retire, supprimer=supprimer),
+                         [(0, None), (0, None)])
+        supprimer.assert_called_once_with("https://exemple.test", "555")
+
+    def test_page_discord_mal_formee_ne_plante_pas(self):
+        # La page de messages vient d'Internet : avant, un objet à la place d'une liste,
+        # un message sans date ou de l'UTF-8 invalide faisaient planter le script
+        def lire(corps):
+            fausse = mock.MagicMock()
+            fausse.__enter__.return_value = io.BytesIO(corps)
+            with mock.patch("urllib.request.urlopen", return_value=fausse):
+                return favoris.lire_messages("42", "jeton")
+
+        maintenant = datetime.now().astimezone().isoformat()
+        page = [5, {"id": "1"}, {"id": "2", "timestamp": "pas une date"},
+                {"id": "3", "timestamp": "2026-11-01T10:00:00"},  # sans fuseau
+                {"id": "../4", "timestamp": maintenant}, {"id": "5", "timestamp": maintenant}]
+        self.assertEqual([m["id"] for m in lire(json.dumps(page).encode())], ["5"])
+        for corps in (b'{"message": "erreur"}', b'["\xe9t\xe9"]'):  # objet, puis Latin-1
+            with self.assertRaises(ValueError):
+                lire(corps)
+        self.assertFalse(favoris.a_une_etoile({"id": "1", "reactions": [5, {"emoji": None},
+                                                                        {"emoji": {"name": "⭐"}}]}))
+
+        # main() s'arrête proprement sur une page illisible, sans rien changer
+        fichier = self.base_avec_alertes()
+        with mock.patch.dict("os.environ", {"DISCORD_BOT_TOKEN": "jeton"}), \
+             mock.patch("favoris.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)), \
+             mock.patch("favoris.lire_messages", side_effect=ValueError("illisible")), \
+             mock.patch("builtins.print"):
+            favoris.main()
 
 
 class TestAlerteDiscord(unittest.TestCase):
@@ -578,7 +701,10 @@ class TestAlerteDiscord(unittest.TestCase):
         connexion.close()
         fausse = mock.MagicMock()
         fausse.__enter__.return_value = io.BytesIO(reponse_discord)
-        with mock.patch.dict("os.environ", {"DISCORD_WEBHOOK_URL": "https://exemple.test"}),              mock.patch("alerte_discord.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)),              mock.patch("urllib.request.urlopen", return_value=fausse) as urlopen,              mock.patch("builtins.print"):
+        with mock.patch.dict("os.environ", {"DISCORD_WEBHOOK_URL": "https://exemple.test"}), \
+             mock.patch("alerte_discord.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)), \
+             mock.patch("urllib.request.urlopen", return_value=fausse) as urlopen, \
+             mock.patch("builtins.print"):
             alerte_discord.main()
         self.assertEqual(urlopen.call_count, 1)
         connexion = base.ouvrir_base(fichier)
@@ -618,6 +744,25 @@ class TestSyntheseMensuelle(unittest.TestCase):
                  mock.patch("builtins.print"):
                 synthese.main()
             ouvrir.assert_not_called()
+
+    def test_article_sans_date_ni_tag_compte(self):
+        # Avant : un article sans date de publication n'entrait dans aucune synthèse,
+        # et un article sans tag affichait « None »
+        dossier = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(dossier.cleanup)
+        connexion = base.ouvrir_base(":memory:")
+        connexion.execute(
+            "INSERT INTO articles (titre, url, source, date_publication, date_collecte, note, tags) "
+            "VALUES ('Article sans date', 'https://exemple.test/1', 'Test', NULL, "
+            "'2026-10-15T08:00:00+00:00', 4, NULL)")
+        with mock.patch("sys.argv", ["synthese.py", "2026-10"]), \
+             mock.patch.object(synthese, "DOSSIER_SYNTHESES", Path(dossier.name)), \
+             mock.patch.object(synthese, "ouvrir_base", return_value=connexion), \
+             mock.patch("builtins.print"):
+            synthese.main()
+        texte = (Path(dossier.name) / "2026-10.md").read_text(encoding="utf-8")
+        self.assertIn("Article sans date", texte)
+        self.assertNotIn("None", texte)
 
     def test_mois_valide_accepte(self):
         self.assertTrue(synthese.mois_valide("2026-10"))

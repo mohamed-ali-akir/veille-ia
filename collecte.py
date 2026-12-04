@@ -83,9 +83,15 @@ def date_de_publication(entree):
     date = entree.get("published_parsed") or entree.get("updated_parsed")
     if date:
         try:
-            return datetime(*date[:6], tzinfo=timezone.utc).isoformat()
+            date = datetime(*date[:6], tzinfo=timezone.utc)
         except (TypeError, ValueError, OverflowError):
             return None  # date impossible (an 0, seconde 60...) : avant, toute la collecte plantait
+        # Date dans le futur (erreur ou flux piégé) : l'article serait resté en tête du site
+        # pour toujours. On la traite comme inconnue (le site prend alors la date de collecte).
+        # Un jour de marge : certains sites datent leurs articles du lendemain (fuseau horaire).
+        if date > datetime.now(timezone.utc) + timedelta(days=1):
+            return None
+        return date.isoformat()
     return None
 
 
@@ -107,8 +113,10 @@ def est_lien_web(url):
     if not isinstance(url, str) or len(url) > LONGUEUR_MAX_URL:
         return False
     # Caractères invisibles (retour à la ligne...) : urlsplit les retire sans rien dire, mais ils
-    # restaient dans l'adresse enregistrée et pouvaient casser un lien Markdown [texte](adresse)
-    if any(ord(caractere) < 32 or ord(caractere) == 127 for caractere in url):
+    # restaient dans l'adresse enregistrée et pouvaient casser un lien Markdown [texte](adresse).
+    # L'espace aussi (code 32) : une vraie adresse l'écrit %20. Avant, « https:// x » passait
+    # pour un lien avec un nom de site (" "), que le site refusait ensuite de rendre cliquable.
+    if any(ord(caractere) <= 32 or ord(caractere) == 127 for caractere in url):
         return False
     try:
         morceaux = urlsplit(url)
