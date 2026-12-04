@@ -701,7 +701,10 @@ class TestAlerteDiscord(unittest.TestCase):
         connexion.close()
         fausse = mock.MagicMock()
         fausse.__enter__.return_value = io.BytesIO(reponse_discord)
-        with mock.patch.dict("os.environ", {"DISCORD_WEBHOOK_URL": "https://exemple.test"}),              mock.patch("alerte_discord.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)),              mock.patch("urllib.request.urlopen", return_value=fausse) as urlopen,              mock.patch("builtins.print"):
+        with mock.patch.dict("os.environ", {"DISCORD_WEBHOOK_URL": "https://exemple.test"}), \
+             mock.patch("alerte_discord.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)), \
+             mock.patch("urllib.request.urlopen", return_value=fausse) as urlopen, \
+             mock.patch("builtins.print"):
             alerte_discord.main()
         self.assertEqual(urlopen.call_count, 1)
         connexion = base.ouvrir_base(fichier)
