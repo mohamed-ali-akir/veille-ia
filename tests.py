@@ -750,6 +750,28 @@ class TestFavoris(unittest.TestCase):
         self.assertEqual(self.lancer_favoris(fichier, messages, envoyer=envoyer),
                          [(1, None), (1, "777")])
 
+    def test_salon_supprime_n_arrete_pas_les_autres(self):
+        # L'alerte 1 est dans un ancien salon supprimé (404), l'alerte 2 dans le salon actuel
+        fichier = self.base_avec_alertes()
+        connexion = base.ouvrir_base(fichier)
+        connexion.execute("UPDATE articles SET discord_canal_id = '41' WHERE discord_message_id = '1'")
+        connexion.commit()
+        connexion.close()
+
+        def lire(canal_id, jeton):
+            if canal_id == "41":
+                raise urllib.error.HTTPError("https://exemple.test", 404, "Not Found", {}, io.BytesIO(b""))
+            return [self.message("2", ["⭐"])]
+
+        with mock.patch.dict("os.environ", {"DISCORD_BOT_TOKEN": "jeton"}), \
+             mock.patch("favoris.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)), \
+             mock.patch("favoris.lire_messages", side_effect=lire), mock.patch("builtins.print"):
+            favoris.main()
+        connexion = base.ouvrir_base(fichier)
+        favoris_en_base = connexion.execute("SELECT discord_message_id FROM articles WHERE favori = 1").fetchall()
+        connexion.close()
+        self.assertEqual([ligne[0] for ligne in favoris_en_base], ["2"])
+
     def test_suppression_refusee_retentee_au_lancement_suivant(self):
         # Avant : l'étoile retirée passait l'article en non-favori, mais si Discord refusait
         # de supprimer la copie, elle restait pour toujours dans #favoris

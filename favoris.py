@@ -178,6 +178,11 @@ def main():
         try:
             messages = lire_messages(canal_id, jeton)
         except urllib.error.HTTPError as erreur:
+            if erreur.code == 404:
+                # Salon supprimé (par exemple un ancien salon des alertes) : avant, on s'arrêtait
+                # là, et les favoris des autres salons n'étaient plus jamais lus
+                print(f"Salon {canal_id} introuvable sur Discord : ignoré.")
+                continue
             if erreur.code in (401, 403):
                 # 401 = jeton invalide ; 403 = le bot n'a pas accès au salon
                 print(f"Erreur Discord {erreur.code} : vérifie le jeton du bot "
