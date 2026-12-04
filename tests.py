@@ -19,7 +19,7 @@ import sqlite3
 import tempfile
 import unittest
 import urllib.error
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -71,6 +71,30 @@ class TestAge(unittest.TestCase):
         self.assertEqual(collecte.date_de_publication({"published_parsed": (2026, 11, 30, 8, 0, 0)}),
                          "2026-11-30T08:00:00+00:00")
 
+    def test_date_future_traitee_comme_inconnue(self):
+        # Avant : un article daté de 2099 restait en tête du site pour toujours
+        self.assertIsNone(collecte.date_de_publication({"published_parsed": (2099, 1, 1, 0, 0, 0)}))
+        # Quelques heures d'avance (fuseau horaire du site) : la date est gardée
+        demain = (datetime.now(timezone.utc) + timedelta(hours=12)).timetuple()
+        self.assertIsNotNone(collecte.date_de_publication({"published_parsed": demain}))
+
+    def test_date_inconnue_rangee_a_la_date_de_collecte(self):
+        # Une date inconnue (ou future) ne doit pas faire passer l'article en dernier :
+        # avant, ORDER BY date_publication DESC rangeait les NULL après tous les autres
+        connexion = base.ouvrir_base(":memory:")
+        maintenant = datetime.now(timezone.utc)
+        for titre, publication in (("ancien", maintenant - timedelta(days=1)), ("recent", None)):
+            connexion.execute(
+                "INSERT INTO articles (titre, url, source, date_publication, date_collecte, note, "
+                "mots_cles) VALUES (?, ?, 'Test', ?, ?, 5, 'IA')",
+                (titre, f"https://exemple.test/{titre}",
+                 publication.isoformat() if publication else None, maintenant.isoformat()))
+        alertes = alerte_discord.lire_articles_a_envoyer(connexion)
+        self.assertEqual([article["titre"] for article in alertes], ["recent", "ancien"])
+        semaine = essentiel.lire_articles(connexion, maintenant - timedelta(days=7))
+        self.assertEqual([article["titre"] for article in semaine], ["recent", "ancien"])
+        connexion.close()
+
 
 class TestLiens(unittest.TestCase):
     """Étape 1 : seuls les vrais liens web (http ou https) sont enregistrés."""
@@ -95,6 +119,12 @@ class TestLiens(unittest.TestCase):
         # Discord refuse un lien de carte de plus de 2048 caractères
         self.assertFalse(collecte.est_lien_web("https://exemple.test/" + "a" * 2000))
         self.assertTrue(collecte.est_lien_web("https://exemple.test/" + "a" * 1900))
+
+    def test_lien_avec_espace_refuse(self):
+        # Avant : "https:// x" passait (nom de site " "), le site refusait ensuite de l'afficher
+        for url in ("https:// x", "https://exemple.test/un article", "https://exemple.test/a "):
+            self.assertFalse(collecte.est_lien_web(url), repr(url))
+        self.assertTrue(collecte.est_lien_web("https://exemple.test/un%20article"))
 
     def test_lien_sans_site_refuse(self):
         self.assertFalse(collecte.est_lien_web("https://"))

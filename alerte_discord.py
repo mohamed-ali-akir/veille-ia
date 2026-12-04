@@ -95,7 +95,7 @@ def lire_articles_a_envoyer(connexion):
         """
         SELECT id, titre, url, source, tags, resume, note FROM articles
         WHERE note >= ? AND alerte_envoyee = 0 AND date_collecte >= ?
-        ORDER BY note DESC, date_publication DESC
+        ORDER BY note DESC, COALESCE(date_publication, date_collecte) DESC
         LIMIT ?
         """,
         (NOTE_MINIMALE, limite, MAX_ARTICLES),

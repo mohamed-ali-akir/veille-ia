@@ -251,7 +251,7 @@ def phase_2_ia(connexion):
         """
         SELECT id, titre, source, description FROM articles
         WHERE mots_cles != '' AND justification IS NULL AND essais_ia < ?
-        ORDER BY date_publication DESC
+        ORDER BY COALESCE(date_publication, date_collecte) DESC
         LIMIT ?
         """,
         (MAX_ESSAIS_IA, MAX_ARTICLES_IA),

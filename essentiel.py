@@ -85,7 +85,7 @@ def lire_articles(connexion, debut):
         """
         SELECT id, titre, url, source, note, resume FROM articles
         WHERE note >= ? AND COALESCE(date_publication, date_collecte) >= ?
-        ORDER BY note DESC, date_publication DESC
+        ORDER BY note DESC, COALESCE(date_publication, date_collecte) DESC
         LIMIT ?
         """,
         (NOTE_MINIMALE, debut.isoformat(), MAX_ARTICLES),
