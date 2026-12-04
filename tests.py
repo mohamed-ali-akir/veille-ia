@@ -742,6 +742,25 @@ class TestSyntheseMensuelle(unittest.TestCase):
                 synthese.main()
             ouvrir.assert_not_called()
 
+    def test_article_sans_date_ni_tag_compte(self):
+        # Avant : un article sans date de publication n'entrait dans aucune synthèse,
+        # et un article sans tag affichait « None »
+        dossier = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(dossier.cleanup)
+        connexion = base.ouvrir_base(":memory:")
+        connexion.execute(
+            "INSERT INTO articles (titre, url, source, date_publication, date_collecte, note, tags) "
+            "VALUES ('Article sans date', 'https://exemple.test/1', 'Test', NULL, "
+            "'2026-10-15T08:00:00+00:00', 4, NULL)")
+        with mock.patch("sys.argv", ["synthese.py", "2026-10"]), \
+             mock.patch.object(synthese, "DOSSIER_SYNTHESES", Path(dossier.name)), \
+             mock.patch.object(synthese, "ouvrir_base", return_value=connexion), \
+             mock.patch("builtins.print"):
+            synthese.main()
+        texte = (Path(dossier.name) / "2026-10.md").read_text(encoding="utf-8")
+        self.assertIn("Article sans date", texte)
+        self.assertNotIn("None", texte)
+
     def test_mois_valide_accepte(self):
         self.assertTrue(synthese.mois_valide("2026-10"))
         self.assertTrue(synthese.mois_valide("2026-01"))

@@ -59,7 +59,8 @@ def bloc_article(article):
     adresse = adresse_pour_lien(article["url"])
     return [
         f"### [{titre}]({adresse})",
-        f"{etoiles(article['note'])} · {article['source']} · {article['tags']}",
+        # Sans tag, on écrit « - » (avant : « None », ou un point « · » final tout seul)
+        f"{etoiles(article['note'])} · {article['source']} · {article['tags'] or '-'}",
         "",
         echapper_markdown(article["resume"] or "", 3000),
         "",
@@ -81,12 +82,14 @@ def main():
         return
 
     connexion = ouvrir_base()
-    # LIKE '2026-10%' = toutes les dates qui commencent par "2026-10"
+    # LIKE '2026-10%' = toutes les dates qui commencent par "2026-10".
+    # Un article sans date de publication compte au mois où il a été collecté
+    # (avant, il n'apparaissait dans aucune synthèse).
     articles = connexion.execute(
         """
         SELECT titre, url, source, tags, resume, note FROM articles
-        WHERE note >= 1 AND date_publication LIKE ?
-        ORDER BY note DESC, date_publication DESC
+        WHERE note >= 1 AND COALESCE(date_publication, date_collecte) LIKE ?
+        ORDER BY note DESC, COALESCE(date_publication, date_collecte) DESC
         """,
         (f"{mois}%",),
     ).fetchall()
