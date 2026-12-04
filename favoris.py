@@ -49,6 +49,14 @@ MAX_PAGES = 10
 
 API_DISCORD = "https://discord.com/api/v10"
 
+# Au plus 20 copies et 20 suppressions dans #favoris par lancement (une pause d'une
+# seconde entre deux messages) : le reste attend le lancement suivant
+MAX_ACTIONS_FAVORIS = 20
+
+# Valeur notée à la place de l'identifiant d'une copie quand Discord ne l'a pas donné :
+# la copie est partie (on ne la renvoie pas), mais on ne pourra pas la supprimer
+COPIE_SANS_IDENTIFIANT = "inconnu"
+
 # Discord impose ce format de "User-Agent" pour les bots
 USER_AGENT_BOT = "DiscordBot (https://github.com/mohamed-ali-akir/veille-ia, 1.0)"
 
@@ -74,23 +82,56 @@ def lire_messages(canal_id, jeton):
         })
         with urllib.request.urlopen(requete, timeout=30) as reponse:
             page = json.loads(lire_reponse(reponse))
+        # La page vient d'Internet : si ce n'est pas une liste, on ne peut rien en tirer
+        # (avant, une réponse bizarre faisait planter le script au milieu de la boucle)
+        if not isinstance(page, list):
+            raise ValueError("page de messages Discord illisible")
 
         for message in page:
-            if datetime.fromisoformat(message["timestamp"]) < limite:
+            date = date_du_message(message)
+            if date is None:
+                continue  # message incomplet : on l'ignore
+            if date < limite:
                 return messages  # trop ancien : on s'arrête là
             messages.append(message)
 
         if len(page) < 100:
             break  # dernière page
-        avant = page[-1]["id"]
+        # L'identifiant finit dans l'adresse de la page suivante : chiffres seulement
+        avant = identifiant_discord(page[-1], "id") if isinstance(page[-1], dict) else None
+        if avant is None:
+            break
 
     return messages
 
 
+def date_du_message(message):
+    """
+    Renvoie la date d'un message Discord, ou None s'il n'a pas la forme attendue
+    (pas un objet, identifiant absent, date absente ou illisible, date sans fuseau).
+    """
+    if not isinstance(message, dict) or identifiant_discord(message, "id") is None:
+        return None
+    try:
+        date = datetime.fromisoformat(message.get("timestamp"))
+    except (TypeError, ValueError):
+        return None
+    if date.tzinfo is None:
+        return None  # comparer une date sans fuseau à une date avec fuseau plante
+    return date
+
+
 def a_une_etoile(message):
     """Renvoie True si le message a au moins une réaction ⭐."""
-    for reaction in message.get("reactions", []):
-        if reaction["emoji"]["name"] == EMOJI_FAVORI and reaction["count"] > 0:
+    reactions = message.get("reactions")
+    if not isinstance(reactions, list):
+        return False
+    for reaction in reactions:
+        if not isinstance(reaction, dict) or not isinstance(reaction.get("emoji"), dict):
+            continue  # réaction incomplète : on l'ignore
+        nombre = reaction.get("count")
+        if (reaction["emoji"].get("name") == EMOJI_FAVORI
+                and isinstance(nombre, int) and not isinstance(nombre, bool) and nombre > 0):
             return True
     return False
 
@@ -150,50 +191,79 @@ def main():
             print(f"Discord injoignable : {erreur}")
             connexion.close()
             return
+        except ValueError as erreur:
+            # Réponse qui n'est pas du JSON (ou pas de l'UTF-8), ou pas une liste
+            print(f"Réponse de Discord illisible ({erreur}) : on réessaiera au prochain lancement.")
+            connexion.close()
+            return
         nouveaux, enleves = calculer_changements(messages, favori_par_message)
         ajouts += nouveaux
         retraits += enleves
 
-    # Salon #favoris : on y recopie les nouveaux favoris et on y supprime les anciens
-    url_favoris = os.environ.get("DISCORD_WEBHOOK_FAVORIS")
-
+    # La base suit les étoiles, même si Discord refuse ensuite la copie dans #favoris :
+    # le site montre toujours les vrais favoris.
     for message_id in ajouts:
         connexion.execute("UPDATE articles SET favori = 1 WHERE discord_message_id = ?", (message_id,))
-        if url_favoris:
-            article = connexion.execute(
-                "SELECT titre, url, source, tags, resume, note FROM articles "
-                "WHERE discord_message_id = ?", (message_id,)
-            ).fetchone()
-            copie = envoyer_sur_discord(url_favoris, {"username": "Veille IA", "embeds": [creer_carte(article)]})
-            # On garde l'identifiant de la copie, pour pouvoir la supprimer plus tard
-            # (s'il manque dans la réponse, la copie restera dans #favoris : pas de plantage)
-            if copie and identifiant_discord(copie, "id"):
-                connexion.execute(
-                    "UPDATE articles SET discord_favori_message_id = ? WHERE discord_message_id = ?",
-                    (identifiant_discord(copie, "id"), message_id),
-                )
-            time.sleep(PAUSE_ENTRE_MESSAGES)
-        # On enregistre après chaque favori : si le script plante au suivant, la copie
-        # déjà envoyée dans #favoris reste connue (sinon elle serait renvoyée en double)
-        connexion.commit()
-
     for message_id in retraits:
         connexion.execute("UPDATE articles SET favori = 0 WHERE discord_message_id = ?", (message_id,))
-        copie_id = connexion.execute(
-            "SELECT discord_favori_message_id FROM articles WHERE discord_message_id = ?", (message_id,)
-        ).fetchone()[0]
-        # Étoile retirée : on supprime aussi sa copie dans #favoris
-        if url_favoris and copie_id and supprimer_sur_discord(url_favoris, copie_id):
-            connexion.execute(
-                "UPDATE articles SET discord_favori_message_id = NULL WHERE discord_message_id = ?",
-                (message_id,),
-            )
-            time.sleep(PAUSE_ENTRE_MESSAGES)
-        connexion.commit()  # même raison : un retrait fait n'est jamais perdu
+    connexion.commit()
+
+    # Salon #favoris : on y recopie les favoris et on y supprime les anciens
+    url_favoris = os.environ.get("DISCORD_WEBHOOK_FAVORIS")
+    if url_favoris:
+        synchroniser_salon_favoris(connexion, url_favoris)
 
     total = connexion.execute("SELECT COUNT(*) FROM articles WHERE favori = 1").fetchone()[0]
     print(f"Favoris : {len(ajouts)} ajouté(s), {len(retraits)} retiré(s), {total} au total.")
     connexion.close()
+
+
+def synchroniser_salon_favoris(connexion, url_favoris):
+    """
+    Met le salon #favoris d'accord avec la base, en partant de ce qu'elle contient
+    (et non des seuls changements du jour) : une copie ou une suppression qui a échoué
+    est donc refaite au lancement suivant, au lieu d'être oubliée.
+      - favori sans copie connue -> on envoie la copie ;
+      - copie connue d'un article qui n'est plus favori -> on la supprime.
+    Si Discord refuse, on s'arrête là : le reste attendra le lancement suivant.
+    """
+    a_copier = connexion.execute(
+        "SELECT discord_message_id, titre, url, source, tags, resume, note FROM articles "
+        "WHERE favori = 1 AND discord_favori_message_id IS NULL "
+        "ORDER BY id LIMIT ?", (MAX_ACTIONS_FAVORIS,)
+    ).fetchall()
+    for article in a_copier:
+        copie = envoyer_sur_discord(url_favoris, {"username": "Veille IA", "embeds": [creer_carte(article)]})
+        if copie is None:
+            return  # Discord a refusé : la copie sera retentée au prochain lancement
+        # On garde l'identifiant de la copie, pour pouvoir la supprimer plus tard. S'il manque
+        # dans la réponse, la copie est quand même partie : on le note, pour ne pas la renvoyer.
+        connexion.execute(
+            "UPDATE articles SET discord_favori_message_id = ? WHERE discord_message_id = ?",
+            (identifiant_discord(copie, "id") or COPIE_SANS_IDENTIFIANT, article["discord_message_id"]),
+        )
+        # On enregistre après chaque copie : si le script plante à la suivante, celle-ci
+        # reste connue (sinon elle serait renvoyée en double)
+        connexion.commit()
+        time.sleep(PAUSE_ENTRE_MESSAGES)
+
+    a_supprimer = connexion.execute(
+        "SELECT discord_message_id, discord_favori_message_id FROM articles "
+        "WHERE favori = 0 AND discord_favori_message_id IS NOT NULL "
+        "ORDER BY id LIMIT ?", (MAX_ACTIONS_FAVORIS,)
+    ).fetchall()
+    for article in a_supprimer:
+        copie_id = article["discord_favori_message_id"]
+        # Copie partie sans identifiant : impossible de la retrouver, on l'oublie
+        if copie_id != COPIE_SANS_IDENTIFIANT:
+            if not supprimer_sur_discord(url_favoris, copie_id):
+                return  # Discord a refusé : la suppression sera retentée au prochain lancement
+            time.sleep(PAUSE_ENTRE_MESSAGES)
+        connexion.execute(
+            "UPDATE articles SET discord_favori_message_id = NULL WHERE discord_message_id = ?",
+            (article["discord_message_id"],),
+        )
+        connexion.commit()  # même raison : une suppression faite n'est jamais perdue
 
 
 if __name__ == "__main__":

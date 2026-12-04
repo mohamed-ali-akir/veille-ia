@@ -544,21 +544,88 @@ class TestFavoris(unittest.TestCase):
         connexion.close()
         self.assertEqual(tuple(ligne), (1, "555"))
 
-
-    def test_copie_sans_identifiant_ne_plante_pas(self):
-        # Discord répond sans "id" (ou avec un id bizarre) : avant, KeyError après l'envoi,
-        # le favori n'était pas enregistré et sa copie repartait au lancement suivant
-        fichier = self.base_avec_alertes()
-        messages = [self.message("1", ["⭐"]), self.message("2", ["⭐"])]
+    def lancer_favoris(self, fichier, messages, envoyer=None, supprimer=None):
+        """Lance favoris.main() sans internet ; renvoie (favori, copie) des 2 alertes."""
         secrets = {"DISCORD_BOT_TOKEN": "jeton", "DISCORD_WEBHOOK_FAVORIS": "https://exemple.test"}
-        with mock.patch.dict("os.environ", secrets),              mock.patch("favoris.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)),              mock.patch("favoris.lire_messages", return_value=messages),              mock.patch("favoris.envoyer_sur_discord",
-                        side_effect=[{"channel_id": "7"}, {"id": "../../x"}]),              mock.patch("favoris.time.sleep"), mock.patch("builtins.print"):
+        with mock.patch.dict("os.environ", secrets), \
+             mock.patch("favoris.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)), \
+             mock.patch("favoris.lire_messages", return_value=messages), \
+             mock.patch("favoris.envoyer_sur_discord", side_effect=envoyer), \
+             mock.patch("favoris.supprimer_sur_discord", side_effect=supprimer), \
+             mock.patch("favoris.time.sleep"), mock.patch("builtins.print"):
             favoris.main()
         connexion = base.ouvrir_base(fichier)
         lignes = connexion.execute("SELECT favori, discord_favori_message_id FROM articles "
                                    "ORDER BY discord_message_id").fetchall()
         connexion.close()
-        self.assertEqual([tuple(ligne) for ligne in lignes], [(1, None), (1, None)])
+        return [tuple(ligne) for ligne in lignes]
+
+    def test_copie_sans_identifiant_ne_plante_pas(self):
+        # Discord répond sans "id" (ou avec un id bizarre) : avant, KeyError après l'envoi,
+        # le favori n'était pas enregistré et sa copie repartait au lancement suivant.
+        # La copie est partie : elle est notée « inconnu » pour ne pas être renvoyée.
+        fichier = self.base_avec_alertes()
+        messages = [self.message("1", ["⭐"]), self.message("2", ["⭐"])]
+        inconnu = favoris.COPIE_SANS_IDENTIFIANT
+        self.assertEqual(self.lancer_favoris(fichier, messages,
+                                             envoyer=[{"channel_id": "7"}, {"id": "../../x"}]),
+                         [(1, inconnu), (1, inconnu)])
+        # Lancement suivant : rien n'est renvoyé
+        envoyer = mock.Mock()
+        self.lancer_favoris(fichier, messages, envoyer=envoyer)
+        envoyer.assert_not_called()
+
+    def test_copie_refusee_retentee_au_lancement_suivant(self):
+        # Avant : le favori était enregistré mais sa copie, refusée par Discord, n'était
+        # jamais renvoyée (l'étoile n'était plus un « nouveau » favori)
+        fichier = self.base_avec_alertes()
+        messages = [self.message("1", ["⭐"]), self.message("2", [])]
+        self.assertEqual(self.lancer_favoris(fichier, messages, envoyer=[None]),
+                         [(1, None), (0, None)])
+        self.assertEqual(self.lancer_favoris(fichier, messages, envoyer=[{"id": "555"}]),
+                         [(1, "555"), (0, None)])
+
+    def test_suppression_refusee_retentee_au_lancement_suivant(self):
+        # Avant : l'étoile retirée passait l'article en non-favori, mais si Discord refusait
+        # de supprimer la copie, elle restait pour toujours dans #favoris
+        fichier = self.base_avec_alertes()
+        self.lancer_favoris(fichier, [self.message("1", ["⭐"]), self.message("2", [])],
+                            envoyer=[{"id": "555"}])
+        retire = [self.message("1", []), self.message("2", [])]
+        self.assertEqual(self.lancer_favoris(fichier, retire, supprimer=[False]),
+                         [(0, "555"), (0, None)])
+        supprimer = mock.Mock(return_value=True)
+        self.assertEqual(self.lancer_favoris(fichier, retire, supprimer=supprimer),
+                         [(0, None), (0, None)])
+        supprimer.assert_called_once_with("https://exemple.test", "555")
+
+    def test_page_discord_mal_formee_ne_plante_pas(self):
+        # La page de messages vient d'Internet : avant, un objet à la place d'une liste,
+        # un message sans date ou de l'UTF-8 invalide faisaient planter le script
+        def lire(corps):
+            fausse = mock.MagicMock()
+            fausse.__enter__.return_value = io.BytesIO(corps)
+            with mock.patch("urllib.request.urlopen", return_value=fausse):
+                return favoris.lire_messages("42", "jeton")
+
+        maintenant = datetime.now().astimezone().isoformat()
+        page = [5, {"id": "1"}, {"id": "2", "timestamp": "pas une date"},
+                {"id": "3", "timestamp": "2026-11-01T10:00:00"},  # sans fuseau
+                {"id": "../4", "timestamp": maintenant}, {"id": "5", "timestamp": maintenant}]
+        self.assertEqual([m["id"] for m in lire(json.dumps(page).encode())], ["5"])
+        for corps in (b'{"message": "erreur"}', b'["\xe9t\xe9"]'):  # objet, puis Latin-1
+            with self.assertRaises(ValueError):
+                lire(corps)
+        self.assertFalse(favoris.a_une_etoile({"id": "1", "reactions": [5, {"emoji": None},
+                                                                        {"emoji": {"name": "⭐"}}]}))
+
+        # main() s'arrête proprement sur une page illisible, sans rien changer
+        fichier = self.base_avec_alertes()
+        with mock.patch.dict("os.environ", {"DISCORD_BOT_TOKEN": "jeton"}), \
+             mock.patch("favoris.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)), \
+             mock.patch("favoris.lire_messages", side_effect=ValueError("illisible")), \
+             mock.patch("builtins.print"):
+            favoris.main()
 
 
 class TestAlerteDiscord(unittest.TestCase):
