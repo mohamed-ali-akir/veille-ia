@@ -121,11 +121,13 @@ def creer_carte(article):
     }
 
 
-def envoyer_sur_discord(url_webhook, message):
+def envoyer_sur_discord(url_webhook, message, refus=None):
     """
     Envoie un message (dictionnaire) sur un webhook Discord.
     "?wait=true" demande à Discord de répondre avec le message créé
     (dont son identifiant). Renvoie ce message, ou None en cas d'erreur.
+    refus : liste facultative, où l'on ajoute le code de l'erreur quand Discord
+    répond par une erreur HTTP (voir refuse_pour_son_contenu).
     Aussi utilisée par essentiel.py et favoris.py.
     """
     # "allowed_mentions" vide = aucune mention autorisée : même si un titre contient
@@ -143,6 +145,8 @@ def envoyer_sur_discord(url_webhook, message):
             contenu = lire_reponse(reponse)
     except urllib.error.HTTPError as erreur:
         print(f"Erreur Discord {erreur.code} : {lire_erreur(erreur)}")
+        if refus is not None:
+            refus.append(erreur.code)
         return None
     except ERREURS_RESEAU as erreur:
         print(f"Discord injoignable : {erreur}")
@@ -158,6 +162,16 @@ def envoyer_sur_discord(url_webhook, message):
         print("Réponse de Discord illisible : message envoyé, identifiant inconnu.")
         return {"envoye": True}
     return message_cree
+
+
+def refuse_pour_son_contenu(refus):
+    """
+    True si Discord a refusé le message lui-même (erreur 400 : carte mal formée, texte
+    trop long...). Le renvoyer tel quel serait refusé de nouveau : on passe au suivant.
+    Les autres erreurs (429 = trop de requêtes, 5xx = panne, 401/404 = webhook supprimé)
+    touchent tous les messages : on s'arrête et on réessaie au lancement suivant.
+    """
+    return 400 in refus
 
 
 def identifiant_discord(message, cle):
@@ -214,8 +228,15 @@ def main():
 
         carte = creer_carte(article)
         carte["footer"] = {"text": "Réagis avec ⭐ pour l'ajouter à tes favoris"}
-        message_envoye = envoyer_sur_discord(url_webhook, {"username": "Veille IA", "embeds": [carte]})
+        refus = []
+        message_envoye = envoyer_sur_discord(url_webhook, {"username": "Veille IA", "embeds": [carte]},
+                                             refus)
         if message_envoye is None:
+            if refuse_pour_son_contenu(refus):
+                # Cet article-là est refusé : avant, on s'arrêtait, et comme il revenait en tête
+                # à chaque lancement, il bloquait toutes les alertes suivantes pendant 2 jours
+                print(f"Article {article['id']} refusé par Discord : on passe au suivant.")
+                continue
             break  # Discord a un problème : on réessaiera au prochain lancement
 
         # On garde l'identifiant du message et du salon, pour lire les réactions plus tard,

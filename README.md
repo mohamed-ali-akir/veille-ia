@@ -62,6 +62,7 @@ Sous Linux (GitHub Actions), on remplace `py` par `python`.
 
 ```bash
 py -m unittest -v tests                 # tous les tests (ou : py tests.py)
+node --test tests_site.mjs              # tests du JavaScript du site (surlignage de la recherche)
 ```
 
 Les tests tournent **sans internet et sans clé d'API** : les réponses du réseau sont imitées.
@@ -70,7 +71,7 @@ le filtre par mots-clés, la vérification des réponses de l'IA, la séparation
 les messages Discord (mentions, caractères spéciaux), la base (migration, noms de colonnes), le flux RSS,
 les pannes réseau, les favoris et la Content-Security-Policy des pages du site.
 
-Ils sont lancés par `tests.yml` à chaque push et pull request, et par `veille.yml` avant chaque veille :
+Ils sont lancés par `tests.yml` à chaque push et pull request (avec ceux du site), et par `veille.yml` avant chaque veille :
 si un test échoue, la veille ne tourne pas.
 
 ## Architecture
@@ -128,6 +129,7 @@ veille-ia/
 ├── chercher.py            recherche en ligne de commande (secours)
 ├── synthese.py            brouillon de synthèse mensuelle → syntheses/
 ├── tests.py               tests automatiques
+├── tests_site.mjs         tests du JavaScript du site (Node, sans navigateur)
 ├── data/veille.db         la base de données (branche data)
 ├── docs/                  le site web (publié par GitHub Pages)
 │   ├── index.html         page de recherche
@@ -159,7 +161,7 @@ Le site publié assemble les deux : le HTML, le CSS et le JavaScript de `main`, 
 
 La veille tourne seule, sans personne pour la surveiller. Elle est donc conçue pour encaisser les pannes :
 
-- **Pannes réseau** : toutes les erreurs possibles (site injoignable, délai dépassé, connexion coupée, réponse tronquée) sont regroupées dans `reseau.py`. Une panne passagère de l'API d'IA (erreur 5xx, connexion coupée) est tentée 3 fois au total (2 nouveaux essais), avec une pause qui double à chaque essai. Une source en échec n'arrête jamais les autres. Si Discord refuse un message, les alertes restantes attendent le lancement suivant, et une copie ou une suppression refusée dans #favoris est refaite au lancement suivant.
+- **Pannes réseau** : toutes les erreurs possibles (site injoignable, délai dépassé, connexion coupée, réponse tronquée) sont regroupées dans `reseau.py`. Une panne passagère de l'API d'IA (erreur 5xx, connexion coupée) est tentée 3 fois au total (2 nouveaux essais), avec une pause qui double à chaque essai. Une source en échec n'arrête jamais les autres. Si Discord refuse un message précis (erreur 400), on passe au suivant au lieu de bloquer tous les autres ; s'il est en panne ou limite le débit, les alertes restantes attendent le lancement suivant, et une copie ou une suppression refusée dans #favoris est refaite au lancement suivant.
 - **Rien n'est perdu** : la base enregistre chaque article dès qu'il est traité, et le workflow sauvegarde ce qui a été fait même si une étape plante. Un article envoyé sur Discord est donc toujours marqué comme envoyé : il ne sera jamais renvoyé en double.
 - **Pas de conflit** : la veille et les favoris ne modifient jamais la base en même temps. La veille attend la fin des favoris déjà commencés, et les favoris ne font rien tant qu'une veille est en attente ou en cours. Chacun a son groupe de concurrence, pour qu'un favori lancé toutes les 5 minutes ne prenne jamais la place d'une veille en attente. Les données vont sur la branche `data`, où personne d'autre n'écrit : un commit poussé sur `main` pendant la veille ne la gêne plus.
 - **Pas d'essai sans fin** : un article que l'IA n'arrive pas à analyser est laissé de côté après 3 essais, et après 3 pannes de suite de l'API l'analyse s'arrête jusqu'au lancement suivant.

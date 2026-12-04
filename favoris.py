@@ -31,7 +31,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 from alerte_discord import (PAUSE_ENTRE_MESSAGES, creer_carte, envoyer_sur_discord,
-                            identifiant_discord, supprimer_sur_discord)
+                            identifiant_discord, refuse_pour_son_contenu, supprimer_sur_discord)
 from base import ouvrir_base
 from reseau import ERREURS_RESEAU, lire_reponse
 
@@ -178,6 +178,11 @@ def main():
         try:
             messages = lire_messages(canal_id, jeton)
         except urllib.error.HTTPError as erreur:
+            if erreur.code == 404:
+                # Salon supprimé (par exemple un ancien salon des alertes) : avant, on s'arrêtait
+                # là, et les favoris des autres salons n'étaient plus jamais lus
+                print(f"Salon {canal_id} introuvable sur Discord : ignoré.")
+                continue
             if erreur.code in (401, 403):
                 # 401 = jeton invalide ; 403 = le bot n'a pas accès au salon
                 print(f"Erreur Discord {erreur.code} : vérifie le jeton du bot "
@@ -233,8 +238,15 @@ def synchroniser_salon_favoris(connexion, url_favoris):
         "ORDER BY id LIMIT ?", (MAX_ACTIONS_FAVORIS,)
     ).fetchall()
     for article in a_copier:
-        copie = envoyer_sur_discord(url_favoris, {"username": "Veille IA", "embeds": [creer_carte(article)]})
+        refus = []
+        copie = envoyer_sur_discord(url_favoris, {"username": "Veille IA", "embeds": [creer_carte(article)]},
+                                    refus)
         if copie is None:
+            if refuse_pour_son_contenu(refus):
+                # Cette carte-là est refusée (erreur 400) : avant, on s'arrêtait, et comme elle
+                # revenait en tête à chaque lancement, elle bloquait pour toujours les autres
+                # copies et toutes les suppressions. On passe au favori suivant.
+                continue
             return  # Discord a refusé : la copie sera retentée au prochain lancement
         # On garde l'identifiant de la copie, pour pouvoir la supprimer plus tard. S'il manque
         # dans la réponse, la copie est quand même partie : on le note, pour ne pas la renvoyer.

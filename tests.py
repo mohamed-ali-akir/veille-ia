@@ -17,6 +17,7 @@ import io
 import json
 import sqlite3
 import tempfile
+import time
 import unittest
 import urllib.error
 from datetime import datetime, timedelta, timezone
@@ -53,6 +54,14 @@ class TestNettoyage(unittest.TestCase):
 
     def test_limite_a_1000_caracteres(self):
         self.assertEqual(len(collecte.nettoyer_texte("a" * 5000)), 1000)
+
+    def test_suite_de_chevrons_sans_fin_rapide(self):
+        # Un résumé piégé fait de « < » sans « > » : avant, 200 000 caractères prenaient plus
+        # de 10 secondes (le temps quadruplait quand la longueur doublait), un flux de 5 Mo des heures
+        debut = time.perf_counter()
+        collecte.nettoyer_texte("<" * 200_000)
+        collecte.nettoyer_texte("<a" * 100_000)
+        self.assertLess(time.perf_counter() - debut, 1)
 
 
 class TestAge(unittest.TestCase):
@@ -191,6 +200,16 @@ class TestDoublons(unittest.TestCase):
         ]), 1)
         connexion.close()
 
+    def test_nombre_de_nouveaux_articles_borne_par_flux(self):
+        # Un flux piégé de 5 Mo peut contenir des dizaines de milliers d'articles : avant,
+        # ils étaient tous enregistrés (puis analysés et affichés sur le site)
+        connexion = base.ouvrir_base(":memory:")
+        articles = [(f"https://exemple.test/{numero}", f"Article {numero}") for numero in range(1000)]
+        with mock.patch("builtins.print"):
+            self.assertEqual(self.collecter(connexion, "Site A", articles), 200)
+        self.assertEqual(connexion.execute("SELECT COUNT(*) FROM articles").fetchone()[0], 200)
+        connexion.close()
+
 
 class TestTelechargementConditionnel(unittest.TestCase):
     """Étape 1 : un flux qui n'a pas changé n'est pas téléchargé une deuxième fois."""
@@ -221,6 +240,19 @@ class TestTelechargementConditionnel(unittest.TestCase):
         requete = urlopen.call_args_list[1].args[0]
         self.assertEqual(requete.get_header("If-none-match"), '"v1"')
         self.assertEqual(requete.get_header("If-modified-since"), "Sat, 28 Nov 2026 10:00:00 GMT")
+        connexion.close()
+
+    def test_etiquette_illisible_pas_renvoyee(self):
+        # Un ETag avec un retour à la ligne : avant, il était enregistré tel quel, et Python
+        # levait une ValueError en le renvoyant au téléchargement suivant (collecte plantée)
+        connexion = base.ouvrir_base(":memory:")
+        source = {"nom": "Test", "url": "https://exemple.test/flux"}
+        reponse = self.reponse_flux()
+        reponse.__enter__.return_value.headers = {"Content-Type": "application/rss+xml",
+                                                  "ETag": '"v1"\nX-Piege: 1', "Last-Modified": "\x00"}
+        with mock.patch("urllib.request.urlopen", return_value=reponse):
+            collecte.collecter_source(connexion, source)
+        self.assertEqual(collecte.lire_cache(connexion, source["url"]), (None, None))
         connexion.close()
 
     def test_premier_telechargement_sans_etiquette(self):
@@ -533,6 +565,67 @@ class TestEssentiel(unittest.TestCase):
              mock.patch("sys.argv", ["essentiel.py", "--forcer"]), mock.patch("builtins.print"):
             essentiel.main()  # ne doit lever aucune erreur : synthèse reportée
 
+    def test_synthese_pas_recue_par_discord_renvoyee(self):
+        # Avant : la synthèse était enregistrée puis envoyée ; si Discord la refusait, elle
+        # n'y arrivait jamais (la suivante n'était écrite que 7 jours plus tard)
+        dossier = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(dossier.cleanup)
+        fichier = Path(dossier.name) / "veille.db"
+        connexion = base.ouvrir_base(fichier)
+        for numero in range(1, 6):
+            connexion.execute(
+                "INSERT INTO articles (titre, url, source, date_collecte, note) VALUES (?, ?, 'Test', ?, 5)",
+                (f"Titre {numero}", f"https://exemple.fr/{numero}", datetime.now().astimezone().isoformat()))
+        connexion.commit()
+        connexion.close()
+
+        def ia_factice(consigne, donnees, cle, schema):
+            return {"introduction": "Semaine chargée.",
+                    "points": [{"texte": f"Point {numero}", "id": numero} for numero in (1, 2, 3)]}
+
+        def lancer(envoyer, arguments=("essentiel.py",)):
+            with mock.patch.dict("os.environ", {"DISCORD_WEBHOOK_URL": "https://exemple.test"}), \
+                 mock.patch("essentiel.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)), \
+                 mock.patch("essentiel.choisir_ia", return_value=("Gemini", ia_factice, "cle")), \
+                 mock.patch("essentiel.envoyer_sur_discord", envoyer), \
+                 mock.patch("sys.argv", list(arguments)), mock.patch("builtins.print"):
+                essentiel.main()
+
+        lancer(mock.Mock(return_value=None))           # Discord en panne
+        envoyer = mock.Mock(return_value={"id": "1"})
+        lancer(envoyer)                                 # lancement suivant : synthèse renvoyée
+        envoyer.assert_called_once()
+        self.assertIn("Point 1", envoyer.call_args.args[1]["embeds"][0]["description"])
+        encore = mock.Mock(return_value={"id": "2"})
+        lancer(encore)                                  # elle est arrivée : plus rien à renvoyer
+        encore.assert_not_called()
+        connexion = base.ouvrir_base(fichier)
+        self.assertEqual(connexion.execute("SELECT COUNT(*) FROM essentiels").fetchone()[0], 1)
+        connexion.close()
+
+    def test_anciennes_syntheses_jamais_renvoyees(self):
+        # Une base d'avant la colonne envoyee_discord : ses synthèses sont déjà parties
+        dossier = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(dossier.cleanup)
+        fichier = Path(dossier.name) / "veille.db"
+        ancienne = sqlite3.connect(fichier)
+        ancienne.execute("CREATE TABLE essentiels (id INTEGER PRIMARY KEY AUTOINCREMENT, date_creation TEXT"
+                         " NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL, introduction TEXT NOT NULL,"
+                         " points TEXT NOT NULL)")
+        maintenant = datetime.now(timezone.utc).isoformat()
+        ancienne.execute("INSERT INTO essentiels (date_creation, debut, fin, introduction, points) "
+                         "VALUES (?, ?, ?, 'Semaine.', '[]')", (maintenant, maintenant, maintenant))
+        ancienne.commit()
+        ancienne.close()
+        envoyer = mock.Mock()
+        with mock.patch("builtins.print"):
+            connexion = base.ouvrir_base(fichier)
+        with mock.patch("essentiel.envoyer_sur_discord", envoyer), mock.patch("builtins.print"):
+            essentiel.renvoyer_synthese_en_attente(connexion, "https://exemple.test")
+        self.assertEqual(connexion.execute("SELECT envoyee_discord FROM essentiels").fetchone()[0], 1)
+        connexion.close()
+        envoyer.assert_not_called()
+
 
 class TestFavoris(unittest.TestCase):
     """Bonus : les réactions ⭐ de Discord deviennent des favoris."""
@@ -641,6 +734,44 @@ class TestFavoris(unittest.TestCase):
         self.assertEqual(self.lancer_favoris(fichier, messages, envoyer=[{"id": "555"}]),
                          [(1, "555"), (0, None)])
 
+    def test_copie_refusee_pour_son_contenu_ne_bloque_pas_les_autres(self):
+        # Avant : Discord refusait la carte du 1er favori (400), le script s'arrêtait, et ce
+        # favori revenait en tête à chaque lancement : plus aucune copie ni suppression, pour toujours
+        fichier = self.base_avec_alertes()
+        messages = [self.message("1", ["⭐"]), self.message("2", ["⭐"])]
+
+        def envoyer(url, message, refus=None):
+            if message["embeds"][0]["url"].endswith("/1"):
+                if refus is not None:
+                    refus.append(400)
+                return None
+            return {"id": "777"}
+
+        self.assertEqual(self.lancer_favoris(fichier, messages, envoyer=envoyer),
+                         [(1, None), (1, "777")])
+
+    def test_salon_supprime_n_arrete_pas_les_autres(self):
+        # L'alerte 1 est dans un ancien salon supprimé (404), l'alerte 2 dans le salon actuel
+        fichier = self.base_avec_alertes()
+        connexion = base.ouvrir_base(fichier)
+        connexion.execute("UPDATE articles SET discord_canal_id = '41' WHERE discord_message_id = '1'")
+        connexion.commit()
+        connexion.close()
+
+        def lire(canal_id, jeton):
+            if canal_id == "41":
+                raise urllib.error.HTTPError("https://exemple.test", 404, "Not Found", {}, io.BytesIO(b""))
+            return [self.message("2", ["⭐"])]
+
+        with mock.patch.dict("os.environ", {"DISCORD_BOT_TOKEN": "jeton"}), \
+             mock.patch("favoris.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)), \
+             mock.patch("favoris.lire_messages", side_effect=lire), mock.patch("builtins.print"):
+            favoris.main()
+        connexion = base.ouvrir_base(fichier)
+        favoris_en_base = connexion.execute("SELECT discord_message_id FROM articles WHERE favori = 1").fetchall()
+        connexion.close()
+        self.assertEqual([ligne[0] for ligne in favoris_en_base], ["2"])
+
     def test_suppression_refusee_retentee_au_lancement_suivant(self):
         # Avant : l'étoile retirée passait l'article en non-favori, mais si Discord refusait
         # de supprimer la copie, elle restait pour toujours dans #favoris
@@ -731,6 +862,42 @@ class TestAlerteDiscord(unittest.TestCase):
         self.assertEqual(self.lancer(b'{"id": "111", "channel_id": "../../guilds/1"}'),
                          (1, None, None))
         self.assertEqual(self.lancer(b'{"id": 111, "channel_id": "222"}'), (1, None, None))
+
+    def lancer_deux_alertes(self, erreur):
+        """2 articles à envoyer ; Discord répond `erreur` au 1er, accepte le 2e. Renvoie les lignes."""
+        dossier = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(dossier.cleanup)
+        fichier = Path(dossier.name) / "veille.db"
+        connexion = base.ouvrir_base(fichier)
+        for numero, note in ((1, 5), (2, 4)):  # le 1er passe en tête (meilleure note)
+            connexion.execute(
+                "INSERT INTO articles (titre, url, source, date_collecte, note) VALUES (?, ?, 'Test', ?, ?)",
+                (f"Titre {numero}", f"https://exemple.test/{numero}",
+                 datetime.now().astimezone().isoformat(), note))
+        connexion.commit()
+        connexion.close()
+        acceptee = mock.MagicMock()
+        acceptee.__enter__.return_value = io.BytesIO(b'{"id": "111", "channel_id": "222"}')
+        refusee = urllib.error.HTTPError("https://exemple.test", erreur, "Erreur", {}, io.BytesIO(b"{}"))
+        with mock.patch.dict("os.environ", {"DISCORD_WEBHOOK_URL": "https://exemple.test"}), \
+             mock.patch("alerte_discord.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)), \
+             mock.patch("urllib.request.urlopen", side_effect=[refusee, acceptee]), \
+             mock.patch("alerte_discord.time.sleep"), mock.patch("builtins.print"):
+            alerte_discord.main()
+        connexion = base.ouvrir_base(fichier)
+        lignes = connexion.execute("SELECT titre, alerte_envoyee FROM articles ORDER BY id").fetchall()
+        connexion.close()
+        return [tuple(ligne) for ligne in lignes]
+
+    def test_article_refuse_ne_bloque_pas_les_suivants(self):
+        # Avant : Discord refusait la carte du 1er article (400) et la boucle s'arrêtait ;
+        # l'article revenait en tête à chaque lancement et bloquait les autres pendant 2 jours
+        self.assertEqual(self.lancer_deux_alertes(400), [("Titre 1", 0), ("Titre 2", 1)])
+
+    def test_panne_de_discord_arrete_l_envoi(self):
+        # 429 (trop de requêtes) ou 5xx (panne) : tous les messages seraient refusés, on s'arrête
+        for erreur in (429, 503):
+            self.assertEqual(self.lancer_deux_alertes(erreur), [("Titre 1", 0), ("Titre 2", 0)])
 
 
 class TestSyntheseMensuelle(unittest.TestCase):
@@ -965,6 +1132,20 @@ class TestDiscordSecurite(unittest.TestCase):
         self.assertIn("Semaine \\*\\*chargée\\*\\*.", description)
         self.assertIn("\\[Clique\\](https://pirate.test) [→ Test](https://exemple.test/a_%28b%29)",
                       description)
+
+    def test_synthese_trop_longue_coupee_entre_deux_points(self):
+        # 5 points avec des liens de 1900 caractères : avant, le texte était coupé à 4000
+        # caractères au milieu d'un lien, qui s'affichait alors en Markdown brut dans Discord
+        synthese = {"introduction": "Semaine chargée.", "points": [
+            {"texte": f"Point {numero}", "source": "Test",
+             "url": f"https://exemple.test/{numero}/" + "a" * 1900} for numero in range(1, 6)]}
+        jour = datetime(2026, 11, 1)
+        description = essentiel.creer_message_discord(synthese, jour, jour)["embeds"][0]["description"]
+        self.assertLessEqual(len(description), 4096)
+        lignes = description.split("\n")[2:]
+        self.assertEqual(len(lignes), 2)  # les 2 premiers points tiennent, les autres sont retirés
+        for ligne in lignes:
+            self.assertTrue(ligne.endswith("a)"), "chaque lien doit être complet")
 
 
 class TestInjectionDeConsignes(unittest.TestCase):
