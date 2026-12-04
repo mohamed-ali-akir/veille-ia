@@ -1018,6 +1018,20 @@ class TestDiscordSecurite(unittest.TestCase):
         self.assertIn("\\[Clique\\](https://pirate.test) [→ Test](https://exemple.test/a_%28b%29)",
                       description)
 
+    def test_synthese_trop_longue_coupee_entre_deux_points(self):
+        # 5 points avec des liens de 1900 caractères : avant, le texte était coupé à 4000
+        # caractères au milieu d'un lien, qui s'affichait alors en Markdown brut dans Discord
+        synthese = {"introduction": "Semaine chargée.", "points": [
+            {"texte": f"Point {numero}", "source": "Test",
+             "url": f"https://exemple.test/{numero}/" + "a" * 1900} for numero in range(1, 6)]}
+        jour = datetime(2026, 11, 1)
+        description = essentiel.creer_message_discord(synthese, jour, jour)["embeds"][0]["description"]
+        self.assertLessEqual(len(description), 4096)
+        lignes = description.split("\n")[2:]
+        self.assertEqual(len(lignes), 2)  # les 2 premiers points tiennent, les autres sont retirés
+        for ligne in lignes:
+            self.assertTrue(ligne.endswith("a)"), "chaque lien doit être complet")
+
 
 class TestInjectionDeConsignes(unittest.TestCase):
     """Sécurité : un article piégé ne doit pas pouvoir donner des ordres à l'IA."""

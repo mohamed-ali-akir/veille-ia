@@ -43,6 +43,9 @@ MAX_ARTICLES = 25
 # Nombre de points dans la synthèse
 NOMBRE_POINTS = 5
 
+# Longueur maximum du texte de la carte Discord (Discord accepte 4096 caractères)
+LONGUEUR_MAX_DISCORD = 4000
+
 # Format de réponse IMPOSÉ à l'IA (utilisé par Gemini)
 SCHEMA_ESSENTIEL = {
     "type": "OBJECT",
@@ -181,19 +184,24 @@ def creer_message_discord(essentiel, debut, fin):
     """Transforme la synthèse en message Discord (une grande carte)."""
     # Les textes écrits par l'IA s'appuient sur des titres venus d'Internet : leurs
     # caractères spéciaux sont neutralisés (voir echapper_markdown dans alerte_discord.py)
-    lignes = [echapper_markdown(essentiel["introduction"], 400), ""]
+    description = echapper_markdown(essentiel["introduction"], 400) + "\n"
     for numero, point in enumerate(essentiel["points"], start=1):
         texte = echapper_markdown(point["texte"], 400)
         # Dans l'adresse, les parenthèses et les espaces sont encodés (voir commun.py)
         adresse = adresse_pour_lien(point["url"])
         # [texte](adresse) = lien cliquable dans Discord
-        lignes.append(f"**{numero}.** {texte} [→ {point['source']}]({adresse})")
+        ligne = f"\n**{numero}.** {texte} [→ {point['source']}]({adresse})"
+        # Limite de Discord : 4096 caractères. On garde des points ENTIERS : avant, le texte était
+        # coupé à 4000 caractères n'importe où, et un lien coupé s'affichait en Markdown brut.
+        if len(description) + len(ligne) > LONGUEUR_MAX_DISCORD:
+            break
+        description += ligne
     return {
         "username": "Veille IA",
         "embeds": [{
             "title": "📰 L'essentiel de la semaine IA",
             "url": URL_SITE,
-            "description": "\n".join(lignes)[:4000],  # limite Discord : 4096 caractères
+            "description": description,
             "color": 0x3B5BDB,
             "footer": {"text": f"Du {debut:%d/%m} au {fin:%d/%m/%Y} · résumé écrit par une IA"},
         }],
