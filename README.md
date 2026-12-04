@@ -159,7 +159,7 @@ Le site publié assemble les deux : le HTML, le CSS et le JavaScript de `main`, 
 
 La veille tourne seule, sans personne pour la surveiller. Elle est donc conçue pour encaisser les pannes :
 
-- **Pannes réseau** : toutes les erreurs possibles (site injoignable, délai dépassé, connexion coupée, réponse tronquée) sont regroupées dans `reseau.py`. Une panne passagère de l'API d'IA (erreur 5xx, connexion coupée) est tentée 3 fois au total (2 nouveaux essais), avec une pause qui double à chaque essai. Une source ou un message Discord en échec n'arrête jamais le reste.
+- **Pannes réseau** : toutes les erreurs possibles (site injoignable, délai dépassé, connexion coupée, réponse tronquée) sont regroupées dans `reseau.py`. Une panne passagère de l'API d'IA (erreur 5xx, connexion coupée) est tentée 3 fois au total (2 nouveaux essais), avec une pause qui double à chaque essai. Une source en échec n'arrête jamais les autres. Si Discord refuse un message, les alertes restantes attendent le lancement suivant, et une copie ou une suppression refusée dans #favoris est refaite au lancement suivant.
 - **Rien n'est perdu** : la base enregistre chaque article dès qu'il est traité, et le workflow sauvegarde ce qui a été fait même si une étape plante. Un article envoyé sur Discord est donc toujours marqué comme envoyé : il ne sera jamais renvoyé en double.
 - **Pas de conflit** : la veille et les favoris ne modifient jamais la base en même temps. La veille attend la fin des favoris déjà commencés, et les favoris ne font rien tant qu'une veille est en attente ou en cours. Chacun a son groupe de concurrence, pour qu'un favori lancé toutes les 5 minutes ne prenne jamais la place d'une veille en attente. Les données vont sur la branche `data`, où personne d'autre n'écrit : un commit poussé sur `main` pendant la veille ne la gêne plus.
 - **Pas d'essai sans fin** : un article que l'IA n'arrive pas à analyser est laissé de côté après 3 essais, et après 3 pannes de suite de l'API l'analyse s'arrête jusqu'au lancement suivant.
@@ -209,7 +209,7 @@ Une alerte Google donne aussi une adresse de flux : sur google.com/alerts, chois
 - Une source qui ne répond plus est seulement signalée dans le journal du workflow : rien ne me prévient.
 - Reddit est désactivé dans `sources.yml` : ses flux répondent 404 ou 429 aux serveurs de GitHub, car il refuse les robots sans compte. Les communautés ne sont donc représentées que par Hacker News.
 - Le site télécharge tous les articles dans un seul fichier (`articles.json`), même s'il n'en affiche que 30 à la fois. Ce fichier grossit avec le temps : il n'y a pas encore d'archivage des anciens articles.
-- Un même sujet traité par deux sources apparaît deux fois : les doublons ne sont repérés qu'à l'intérieur d'une même source (même adresse ou même titre).
+- Un même sujet traité par deux sources apparaît deux fois : les doublons ne sont repérés que par la même adresse (toutes sources confondues) ou par le même titre dans une même source.
 - Les favoris arrivent sur le site avec retard : `favoris.yml` est programmé toutes les 5 minutes, mais GitHub ne garantit pas l'heure des lancements programmés, et en novembre 2026 il ne l'a lancé que toutes les 3 à 14 heures (écart médian : 7 heures). La veille, elle, relit aussi les réactions deux fois par jour. Toute réaction ⭐ dans le salon compte, quel que soit son auteur.
 - La branche `data` ne garde qu'un seul commit : il n'y a pas d'historique des anciennes versions de la base.
 
