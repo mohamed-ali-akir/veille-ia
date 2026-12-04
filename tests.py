@@ -641,6 +641,22 @@ class TestFavoris(unittest.TestCase):
         self.assertEqual(self.lancer_favoris(fichier, messages, envoyer=[{"id": "555"}]),
                          [(1, "555"), (0, None)])
 
+    def test_copie_refusee_pour_son_contenu_ne_bloque_pas_les_autres(self):
+        # Avant : Discord refusait la carte du 1er favori (400), le script s'arrêtait, et ce
+        # favori revenait en tête à chaque lancement : plus aucune copie ni suppression, pour toujours
+        fichier = self.base_avec_alertes()
+        messages = [self.message("1", ["⭐"]), self.message("2", ["⭐"])]
+
+        def envoyer(url, message, refus=None):
+            if message["embeds"][0]["url"].endswith("/1"):
+                if refus is not None:
+                    refus.append(400)
+                return None
+            return {"id": "777"}
+
+        self.assertEqual(self.lancer_favoris(fichier, messages, envoyer=envoyer),
+                         [(1, None), (1, "777")])
+
     def test_suppression_refusee_retentee_au_lancement_suivant(self):
         # Avant : l'étoile retirée passait l'article en non-favori, mais si Discord refusait
         # de supprimer la copie, elle restait pour toujours dans #favoris
@@ -731,6 +747,42 @@ class TestAlerteDiscord(unittest.TestCase):
         self.assertEqual(self.lancer(b'{"id": "111", "channel_id": "../../guilds/1"}'),
                          (1, None, None))
         self.assertEqual(self.lancer(b'{"id": 111, "channel_id": "222"}'), (1, None, None))
+
+    def lancer_deux_alertes(self, erreur):
+        """2 articles à envoyer ; Discord répond `erreur` au 1er, accepte le 2e. Renvoie les lignes."""
+        dossier = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(dossier.cleanup)
+        fichier = Path(dossier.name) / "veille.db"
+        connexion = base.ouvrir_base(fichier)
+        for numero, note in ((1, 5), (2, 4)):  # le 1er passe en tête (meilleure note)
+            connexion.execute(
+                "INSERT INTO articles (titre, url, source, date_collecte, note) VALUES (?, ?, 'Test', ?, ?)",
+                (f"Titre {numero}", f"https://exemple.test/{numero}",
+                 datetime.now().astimezone().isoformat(), note))
+        connexion.commit()
+        connexion.close()
+        acceptee = mock.MagicMock()
+        acceptee.__enter__.return_value = io.BytesIO(b'{"id": "111", "channel_id": "222"}')
+        refusee = urllib.error.HTTPError("https://exemple.test", erreur, "Erreur", {}, io.BytesIO(b"{}"))
+        with mock.patch.dict("os.environ", {"DISCORD_WEBHOOK_URL": "https://exemple.test"}), \
+             mock.patch("alerte_discord.ouvrir_base", side_effect=lambda: base.ouvrir_base(fichier)), \
+             mock.patch("urllib.request.urlopen", side_effect=[refusee, acceptee]), \
+             mock.patch("alerte_discord.time.sleep"), mock.patch("builtins.print"):
+            alerte_discord.main()
+        connexion = base.ouvrir_base(fichier)
+        lignes = connexion.execute("SELECT titre, alerte_envoyee FROM articles ORDER BY id").fetchall()
+        connexion.close()
+        return [tuple(ligne) for ligne in lignes]
+
+    def test_article_refuse_ne_bloque_pas_les_suivants(self):
+        # Avant : Discord refusait la carte du 1er article (400) et la boucle s'arrêtait ;
+        # l'article revenait en tête à chaque lancement et bloquait les autres pendant 2 jours
+        self.assertEqual(self.lancer_deux_alertes(400), [("Titre 1", 0), ("Titre 2", 1)])
+
+    def test_panne_de_discord_arrete_l_envoi(self):
+        # 429 (trop de requêtes) ou 5xx (panne) : tous les messages seraient refusés, on s'arrête
+        for erreur in (429, 503):
+            self.assertEqual(self.lancer_deux_alertes(erreur), [("Titre 1", 0), ("Titre 2", 0)])
 
 
 class TestSyntheseMensuelle(unittest.TestCase):
