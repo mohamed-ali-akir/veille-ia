@@ -1482,7 +1482,7 @@ class TestPointEntree(unittest.TestCase):
 
     def test_favoris_et_export_sans_bibliotheque_externe(self):
         # favoris.yml lance la commande favoris sans « pip install » : elle ne doit charger
-        # ni feedparser ni PyYAML (l'export non plus)
+        # ni feedparser ni PyYAML (l'export de release.yml non plus)
         for module in ("favoris", "export"):
             with self.subTest(module=module):
                 resultat = subprocess.run(
@@ -1501,7 +1501,7 @@ class TestPointEntree(unittest.TestCase):
 
 
 class TestPaquet(unittest.TestCase):
-    """pyproject.toml, requirements.txt et workflows disent la même chose."""
+    """pyproject.toml, requirements.txt, CHANGELOG.md et workflows disent la même chose."""
 
     @classmethod
     def setUpClass(cls):
@@ -1518,6 +1518,14 @@ class TestPaquet(unittest.TestCase):
         directes = {d.split("==")[0] for d in self.projet["dependencies"]}
         self.assertEqual(set(figees) - directes, {"feedparser-sgmllib"})
 
+    def test_meme_version_partout(self):
+        import veille
+        changelog = (RACINE / "CHANGELOG.md").read_text(encoding="utf-8")
+        derniere = re.search(r"^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$", changelog, re.M)
+        self.assertIsNotNone(derniere)
+        self.assertEqual(self.projet["version"], veille.__version__)
+        self.assertEqual(self.projet["version"], derniere.group(1))
+
     def test_workflows_lancent_des_commandes_qui_existent(self):
         workflows = {f.name: f.read_text(encoding="utf-8") for f in (RACINE / ".github" / "workflows").glob("*.yml")}
         lancees = set()
@@ -1533,7 +1541,7 @@ class TestPaquet(unittest.TestCase):
                     self.assertTrue((RACINE / script).is_file(), script)
                 if "python -m veille" in texte:
                     self.assertIn("PYTHONPATH: src", texte)
-        self.assertTrue({"collecte", "tri", "essentiel", "favoris", "site", "alertes"} <= lancees)
+        self.assertTrue({"collecte", "tri", "essentiel", "favoris", "site", "alertes", "export"} <= lancees)
 
 
 class TestExportCsvJson(unittest.TestCase):
