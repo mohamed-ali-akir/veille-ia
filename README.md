@@ -71,6 +71,8 @@ le filtre par mots-clés, la vérification des réponses de l'IA, la séparation
 les messages Discord (mentions, caractères spéciaux), la base (migration, noms de colonnes), le flux RSS,
 les pannes réseau, les favoris et la Content-Security-Policy des pages du site.
 
+À ce jour, la suite compte **112 tests Python** et **2 tests Node** (celui du JavaScript du site), tous réussis au dernier run de `tests.yml` sur `main`.
+
 Ils sont lancés par `tests.yml` à chaque push et pull request (avec ceux du site), et par `veille.yml` avant chaque veille :
 si un test échoue, la veille ne tourne pas.
 
