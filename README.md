@@ -3,6 +3,8 @@
 Outil de **veille technologique automatisée** sur l'intelligence artificielle,
 du point de vue d'un développeur. Réalisé dans le cadre du **BTS SIO option SLAM**.
 
+[![Page d'accueil du site de la veille : liste d'articles sur l'IA avec barre de recherche et filtres](docs/captures/veille-ia-site.png)](https://mohamed-ali-akir.github.io/veille-ia/)
+
 [![Tests](https://github.com/mohamed-ali-akir/veille-ia/actions/workflows/tests.yml/badge.svg)](https://github.com/mohamed-ali-akir/veille-ia/actions/workflows/tests.yml)
 [![Veille automatique](https://github.com/mohamed-ali-akir/veille-ia/actions/workflows/veille.yml/badge.svg)](https://github.com/mohamed-ali-akir/veille-ia/actions/workflows/veille.yml)
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
@@ -20,6 +22,23 @@ du point de vue d'un développeur. Réalisé dans le cadre du **BTS SIO option S
 - **Discord** : les articles les plus importants (4 ou 5 étoiles) sont aussi envoyés sur **Discord** ; une réaction ⭐ sous une alerte en fait un favori.
 - **Synthèse** : chaque semaine, l'IA écrit **« L'essentiel de la semaine »** en 5 points sourcés.
 - **Flux RSS** : la veille devient elle-même une source, à suivre dans n'importe quel lecteur RSS.
+
+## Exemple d'alerte Discord
+
+Voici le format d'un message envoyé sur Discord (un article **fictif**, donné uniquement à titre d'exemple). Le message est une « carte » dont la couleur dépend de la note (orange pour 5, bleu pour 4).
+
+```text
+Veille IA                                        <- auteur, lien vers le site
+Exemple : un nouveau modèle de langage open source publié  <- titre, lien vers l'article
+
+Résumé en français écrit par l'IA (exemple fictif : ce texte
+n'est pas un vrai article).
+
+Note        Source           Tags
+★★★★☆       Source exemple   modèles, open source
+
+Réagis avec ⭐ pour l'ajouter à tes favoris      <- pied de carte
+```
 
 ## Stack
 
