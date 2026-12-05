@@ -440,6 +440,8 @@ th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--bor
 th { color: var(--texte-doux); font-weight: 600; font-size: 0.85rem; }
 td.nombre { text-align: right; font-variant-numeric: tabular-nums; }
 .tableau-defilant { overflow-x: auto; }
+td.barre-stat { width: 40%; }
+td.barre-stat progress { width: 100%; height: 0.8rem; accent-color: var(--accent); }
 
 /* ---------- Téléphone ---------- */
 

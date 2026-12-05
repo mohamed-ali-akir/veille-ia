@@ -18,7 +18,7 @@ du point de vue d'un développeur. Réalisé dans le cadre du **BTS SIO option S
 - **Collecte** : chaque jour, le programme récupère les articles de 14 sources (flux RSS).
 - **Tri** : il garde ceux qui parlent d'IA, puis les fait résumer en français et noter de 0 à 5 par une IA (Google Gemini), qui justifie sa note.
 - **Stockage** : tout est enregistré dans une base SQLite.
-- **Site** : les articles sont publiés sur un site avec **recherche instantanée**, filtres (source, période, note, tag) et onglet « Favoris ».
+- **Site** : les articles sont publiés sur un site avec **recherche instantanée**, filtres (source, période, note, tag) et onglet « Favoris ». Une page **Statistiques** donne les articles par source et par catégorie (calculés à chaque génération du site).
 - **Discord** : les articles les plus importants (4 ou 5 étoiles) sont aussi envoyés sur **Discord** ; une réaction ⭐ sous une alerte en fait un favori.
 - **Synthèse** : chaque semaine, l'IA écrit **« L'essentiel de la semaine »** en 5 points sourcés.
 - **Flux RSS** : la veille devient elle-même une source, à suivre dans n'importe quel lecteur RSS.

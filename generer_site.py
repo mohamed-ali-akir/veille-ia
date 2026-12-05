@@ -25,6 +25,7 @@ from email.utils import format_datetime  # format de date imposé par le RSS
 from pathlib import Path
 
 from base import ouvrir_base
+from collecte import charger_sources
 from commun import URL_SITE, etoiles
 
 
@@ -91,6 +92,53 @@ def lire_statistiques(connexion):
         "gardes_mots_cles": compter("SELECT COUNT(*) FROM articles WHERE mots_cles != ''"),
         "analyses_ia": compter("SELECT COUNT(*) FROM articles WHERE resume IS NOT NULL"),
         "affiches": compter("SELECT COUNT(*) FROM articles WHERE note >= 1"),
+    }
+
+
+def nombre_sources_actives(sources):
+    """
+    Nombre de sources actives : celles de sources.yml (liste renvoyée par charger_sources).
+    On ne compte pas les noms vus dans les articles : la base garde les articles
+    d'anciennes sources retirées du fichier (Reddit), qui gonflaient le total.
+    """
+    return len({source["nom"] for source in sources})
+
+
+def calculer_repartition(articles, sources):
+    """
+    Compte les articles affichés par source et par catégorie (page Statistiques).
+    « par_source » et « par_categorie » ne couvrent que les sources actives (celles de
+    sources.yml), les plus fournies d'abord ; une source active sans article apparaît avec 0.
+    Les articles d'anciennes sources retirées du fichier (Reddit) restent en base :
+    ils sont comptés à part, dans « retirees ».
+    """
+    actives = {}
+    for source in sources:
+        actives[source["nom"]] = {"nom": source["nom"], "categorie": source["categorie"], "nombre": 0}
+    retirees = {}
+    for article in articles:
+        if article["source"] in actives:
+            ligne = actives[article["source"]]
+        else:
+            ligne = retirees.setdefault(
+                article["source"],
+                {"nom": article["source"], "categorie": article["categorie"], "nombre": 0})
+        ligne["nombre"] += 1
+
+    par_categorie = {}
+    for ligne in actives.values():
+        categorie = par_categorie.setdefault(ligne["categorie"], {"nom": ligne["categorie"], "nombre": 0})
+        categorie["nombre"] += ligne["nombre"]
+
+    def classer(lignes):
+        return sorted(lignes, key=lambda ligne: (-ligne["nombre"], ligne["nom"]))
+
+    return {
+        "par_source": classer(actives.values()),
+        "par_categorie": classer(par_categorie.values()),
+        "retirees": classer(retirees.values()),
+        "total_actives": sum(ligne["nombre"] for ligne in actives.values()),
+        "total_retirees": sum(ligne["nombre"] for ligne in retirees.values()),
     }
 
 
@@ -168,10 +216,13 @@ def main():
     statistiques = lire_statistiques(connexion)
     essentiel = lire_essentiel(connexion)
     connexion.close()
+    sources = charger_sources()
 
     donnees = {
         "genere_le": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "statistiques": statistiques,
+        "nombre_sources": nombre_sources_actives(sources),
+        "repartition": calculer_repartition(articles, sources),
         "essentiel": essentiel,
         "articles": articles,
     }

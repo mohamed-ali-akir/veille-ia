@@ -377,6 +377,16 @@ function memoriserDansAdresse() {
 //  DÉMARRAGE
 // =============================================================
 
+/**
+ * Nombre de sources actives, calculé au build d'après sources.yml. Les noms vus dans
+ * les articles ne conviennent pas : la base garde d'anciennes sources retirées (Reddit).
+ * Un fichier sans ce nombre (ancien format) retombe sur les noms des articles.
+ */
+function compterSources(donnees) {
+    if (Number.isInteger(donnees.nombre_sources)) return donnees.nombre_sources;
+    return new Set(donnees.articles.map(article => article.source)).size;
+}
+
 async function demarrer() {
     try {
         // "no-cache" : le navigateur vérifie toujours s'il existe une version plus
@@ -394,7 +404,7 @@ async function demarrer() {
             ].join(" "));
         }
 
-        const nombreSources = new Set(tousLesArticles.map(article => article.source)).size;
+        const nombreSources = compterSources(donnees);
         const miseAJour = new Date(donnees.genere_le).toLocaleString("fr-FR", {
             day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
         });

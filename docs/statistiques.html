@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Content-Security-Policy : la page ne charge que des fichiers du site lui-même
+         (pas de script écrit dans le HTML, pas de ressource venue d'ailleurs).
+         Si un titre d'article piégé passait un jour dans la page, il ne pourrait rien exécuter. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+    <title>Statistiques · Veille IA</title>
+    <meta name="description" content="Statistiques de la veille IA : articles par source et par catégorie.">
+    <link rel="stylesheet" href="style.css">
+    <!-- Permet aux lecteurs RSS de trouver le flux automatiquement -->
+    <link rel="alternate" type="application/rss+xml" title="Veille IA : articles importants" href="flux.xml">
+</head>
+<body>
+
+    <header class="entete">
+        <div class="conteneur entete-contenu">
+            <a href="index.html" class="logo">
+                <span class="logo-icone" aria-hidden="true">◆</span>
+                Veille IA
+            </a>
+            <nav class="menu">
+                <a href="index.html">Articles</a>
+                <a href="methodologie.html">Méthodologie</a>
+                <a href="statistiques.html" aria-current="page">Statistiques</a>
+                <a href="index.html?favoris=1">Favoris</a>
+                <a href="flux.xml" title="Suivre les articles 4 et 5 étoiles dans un lecteur RSS">Flux RSS</a>
+                <a href="https://github.com/mohamed-ali-akir/veille-ia">Code source</a>
+            </nav>
+        </div>
+    </header>
+
+    <main class="conteneur page-texte">
+
+        <h1>Statistiques</h1>
+        <p class="intro-texte">
+            Les articles affichés sur le site, comptés au moment de la dernière mise à jour
+            (<span id="stat-maj">–</span>) : <strong id="stat-total">–</strong> articles
+            venus de <strong id="stat-sources">–</strong> sources actives.
+            <span id="stat-retirees-texte" hidden>La base garde en plus
+            <strong id="stat-retirees">0</strong> articles de sources retirées (tableau en bas de page).</span>
+        </p>
+
+        <h2>Articles par catégorie (sources actives)</h2>
+        <div class="tableau-defilant">
+            <table>
+                <thead><tr><th>Catégorie</th><th>Répartition</th><th class="nombre">Articles</th></tr></thead>
+                <tbody id="tableau-categories"></tbody>
+            </table>
+        </div>
+
+        <h2>Articles par source active</h2>
+        <div class="tableau-defilant">
+            <table>
+                <thead><tr><th>Source</th><th>Catégorie</th><th>Répartition</th><th class="nombre">Articles</th></tr></thead>
+                <tbody id="tableau-sources"></tbody>
+            </table>
+        </div>
+
+        <section id="section-retirees" hidden>
+            <h2>Sources retirées, articles conservés</h2>
+            <p>Ces sources ne sont plus dans la configuration, mais leurs articles restent affichés sur le site.
+               Ils ne sont pas comptés dans les chiffres ci-dessus.</p>
+            <div class="tableau-defilant">
+                <table>
+                    <thead><tr><th>Source</th><th>Catégorie</th><th>Répartition</th><th class="nombre">Articles</th></tr></thead>
+                    <tbody id="tableau-retirees"></tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+    <footer class="pied">
+        <div class="conteneur">
+            Projet de veille technologique · BTS SIO option SLAM ·
+            <a href="index.html">Retour aux articles</a>
+        </div>
+    </footer>
+
+    <script src="statistiques.js"></script>
+</body>
+</html>
