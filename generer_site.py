@@ -203,8 +203,11 @@ def creer_flux_rss(articles):
         # Les lecteurs RSS affichent la description comme du HTML : un "<a href=...>" ou un
         # "<img>" écrit par l'IA (trompée par un article piégé) y deviendrait un vrai lien ou une
         # image. html.escape en fait du texte : le lecteur affiche "<a href=...>", sans lien.
+        # quote=False : c'est un contenu d'élément, pas un attribut. Seuls < > & sont dangereux ;
+        # échapper ' et " laissait "&#x27;" et "&quot;" dans les lecteurs en texte brut.
         ET.SubElement(item, "description").text = texte_xml(html.escape(
-            f"{article['resume']}\n\n{etoiles(article['note'])} · {article['source']}"))
+            f"{article['resume']}\n\n{etoiles(article['note'])} · {article['source']}",
+            quote=False))
         for tag in article["tags"]:
             ET.SubElement(item, "category").text = texte_xml(tag)
 

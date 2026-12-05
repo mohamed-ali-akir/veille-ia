@@ -21,6 +21,7 @@ import tempfile
 import time
 import unittest
 import urllib.error
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
@@ -1034,6 +1035,18 @@ class TestFluxRSS(unittest.TestCase):
         flux = feedparser.parse(generer_site.creer_flux_rss([article]))
         self.assertFalse(flux.bozo)
         self.assertEqual(flux.entries[0].title, "Titre avec contrôle")
+
+    def test_apostrophes_et_guillemets_lisibles_dans_la_description(self):
+        # <description> est un contenu d'élément, pas un attribut : seuls < > & sont à échapper.
+        # Échapper ' et " y laissait "&#x27;" et "&quot;" dans les lecteurs en texte brut.
+        article = {"titre": "T", "url": "https://exemple.fr/1", "note": 5,
+                   "date": "2026-10-09T12:00:00+00:00", "resume": "L'IA dit \"bonjour\" <b>.",
+                   "source": "Test", "tags": ["LLM"]}
+        description = ET.fromstring(generer_site.creer_flux_rss([article])).find(
+            "channel/item/description").text
+        self.assertIn("L'IA dit \"bonjour\" &lt;b&gt;.", description)
+        self.assertNotIn("&#x27;", description)
+        self.assertNotIn("&quot;", description)
 
 
 class TestReseau(unittest.TestCase):
