@@ -100,13 +100,21 @@ const textesDeLigne = ligne => ligne.enfants.map(cellule => cellule.textContent)
 
 test("la page statistiques affiche une ligne par source et par catégorie", async () => {
     const elements = await chargerStatistiques({
-        genere_le: "2026-12-01T10:00:00+00:00", nombre_sources: 2, articles: [{}, {}, {}],
+        genere_le: "2026-12-01T10:00:00+00:00", nombre_sources: 2, articles: [{}, {}, {}, {}, {}],
         repartition: {
             par_source: [{ nom: "A", categorie: "Blogs", nombre: 3 }, { nom: "B", categorie: "Blogs", nombre: 0 }],
             par_categorie: [{ nom: "Blogs", nombre: 3 }],
+            retirees: [{ nom: "Reddit ancien", categorie: "Communauté", nombre: 2 }],
+            total_actives: 3, total_retirees: 2,
         },
     });
+    // Le total annoncé est celui des sources actives (3), pas celui de tous les articles (5)
     assert.equal(elements["stat-total"].textContent, 3);
+    assert.equal(elements["stat-retirees"].textContent, 2);
+    assert.equal(elements["section-retirees"].hidden, false);
+    const retirees = elements["tableau-retirees"].enfants;
+    assert.equal(retirees.length, 1);
+    assert.deepEqual([textesDeLigne(retirees[0])[0], textesDeLigne(retirees[0])[3]], ["Reddit ancien", "2"]);
     assert.equal(elements["stat-sources"].textContent, 2);
     const sources = elements["tableau-sources"].enfants;
     assert.equal(sources.length, 2);
@@ -114,6 +122,18 @@ test("la page statistiques affiche une ligne par source et par catégorie", asyn
     assert.equal(sources[0].enfants[2].enfants[0].value, 3);   // barre pleine
     assert.equal(sources[1].enfants[2].enfants[0].value, 0);
     assert.equal(elements["tableau-categories"].enfants.length, 1);
+});
+
+test("sans source retirée, la section reste cachée", async () => {
+    const elements = await chargerStatistiques({
+        genere_le: "2026-12-01T10:00:00+00:00", nombre_sources: 1, articles: [{}],
+        repartition: { par_source: [{ nom: "A", categorie: "X", nombre: 1 }], par_categorie: [{ nom: "X", nombre: 1 }],
+                       retirees: [], total_actives: 1, total_retirees: 0 },
+    });
+    // La section (cachée dans le HTML) n'est pas touchée : elle reste cachée
+    assert.equal(elements["section-retirees"], undefined);
+    assert.equal(elements["tableau-retirees"], undefined);
+    assert.equal(elements["stat-total"].textContent, 1);
 });
 
 test("un nom de source piégé reste du texte (jamais du HTML)", async () => {

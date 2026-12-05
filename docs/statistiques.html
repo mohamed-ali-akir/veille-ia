@@ -39,9 +39,11 @@
             Les articles affichés sur le site, comptés au moment de la dernière mise à jour
             (<span id="stat-maj">–</span>) : <strong id="stat-total">–</strong> articles
             venus de <strong id="stat-sources">–</strong> sources actives.
+            <span id="stat-retirees-texte" hidden>La base garde en plus
+            <strong id="stat-retirees">0</strong> articles de sources retirées (tableau en bas de page).</span>
         </p>
 
-        <h2>Articles par catégorie</h2>
+        <h2>Articles par catégorie (sources actives)</h2>
         <div class="tableau-defilant">
             <table>
                 <thead><tr><th>Catégorie</th><th>Répartition</th><th class="nombre">Articles</th></tr></thead>
@@ -49,13 +51,25 @@
             </table>
         </div>
 
-        <h2>Articles par source</h2>
+        <h2>Articles par source active</h2>
         <div class="tableau-defilant">
             <table>
                 <thead><tr><th>Source</th><th>Catégorie</th><th>Répartition</th><th class="nombre">Articles</th></tr></thead>
                 <tbody id="tableau-sources"></tbody>
             </table>
         </div>
+
+        <section id="section-retirees" hidden>
+            <h2>Sources retirées, articles conservés</h2>
+            <p>Ces sources ne sont plus dans la configuration, mais leurs articles restent affichés sur le site.
+               Ils ne sont pas comptés dans les chiffres ci-dessus.</p>
+            <div class="tableau-defilant">
+                <table>
+                    <thead><tr><th>Source</th><th>Catégorie</th><th>Répartition</th><th class="nombre">Articles</th></tr></thead>
+                    <tbody id="tableau-retirees"></tbody>
+                </table>
+            </div>
+        </section>
 
     </main>
 

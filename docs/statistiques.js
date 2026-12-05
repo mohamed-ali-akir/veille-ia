@@ -52,13 +52,22 @@ fetch("articles.json", { cache: "no-cache" })
         const repartition = donnees.repartition;
         if (!repartition) throw new Error("articles.json sans répartition (ancien format)");
 
-        document.getElementById("stat-total").textContent = donnees.articles.length;
+        // Total des sources actives seulement : les articles des sources retirées sont comptés à part
+        const retirees = repartition.retirees || [];
+        document.getElementById("stat-total").textContent = repartition.total_actives;
         document.getElementById("stat-sources").textContent = donnees.nombre_sources;
         document.getElementById("stat-maj").textContent = new Date(donnees.genere_le)
             .toLocaleString("fr-FR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 
         remplirTableau("tableau-categories", repartition.par_categorie, ["nom"]);
         remplirTableau("tableau-sources", repartition.par_source, ["nom", "categorie"]);
+
+        if (retirees.length > 0) {
+            document.getElementById("stat-retirees").textContent = repartition.total_retirees;
+            document.getElementById("stat-retirees-texte").hidden = false;
+            document.getElementById("section-retirees").hidden = false;
+            remplirTableau("tableau-retirees", retirees, ["nom", "categorie"]);
+        }
     })
     .catch(() => {
         for (const [id, colonnes] of [["tableau-categories", 3], ["tableau-sources", 4]]) {
