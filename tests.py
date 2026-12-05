@@ -11,6 +11,7 @@ Pour les lancer :  py -m unittest -v tests
 =============================================================
 """
 
+import csv
 import html.parser
 import http.client
 import io
@@ -36,6 +37,7 @@ from veille import base
 from veille import collecte
 from veille import commun
 from veille import essentiel
+from veille import export
 from veille import favoris
 from veille import generer_site
 from veille import ia
@@ -1480,8 +1482,8 @@ class TestPointEntree(unittest.TestCase):
 
     def test_favoris_et_export_sans_bibliotheque_externe(self):
         # favoris.yml lance la commande favoris sans « pip install » : elle ne doit charger
-        # ni feedparser ni PyYAML
-        for module in ("favoris",):
+        # ni feedparser ni PyYAML (l'export non plus)
+        for module in ("favoris", "export"):
             with self.subTest(module=module):
                 resultat = subprocess.run(
                     [sys.executable, "-c",
@@ -1495,6 +1497,7 @@ class TestPointEntree(unittest.TestCase):
         self.assertEqual(base.FICHIER_BDD, RACINE.resolve() / "data" / "veille.db")
         self.assertTrue(collecte.FICHIER_SOURCES.is_file())
         self.assertTrue(tri.FICHIER_MOTS_CLES.is_file())
+        self.assertEqual(export.FICHIER_JSON, generer_site.FICHIER_JSON)
 
 
 class TestPaquet(unittest.TestCase):
@@ -1531,6 +1534,63 @@ class TestPaquet(unittest.TestCase):
                 if "python -m veille" in texte:
                     self.assertIn("PYTHONPATH: src", texte)
         self.assertTrue({"collecte", "tri", "essentiel", "favoris", "site", "alertes"} <= lancees)
+
+
+class TestExportCsvJson(unittest.TestCase):
+    """Export JSON et CSV attaché à chaque release (release.yml)."""
+
+    ARTICLE = {"id": 7, "titre": "=HYPERLINK(\"http://piege.test\",\"clic\")", "url": "https://exemple.test/a",
+               "source": "Source, avec virgule", "categorie": "Actu", "date": "2026-12-01T10:00:00+00:00",
+               "collecte": "2026-12-01T11:00:00+00:00", "tags": ["LLM", "Outils dev"], "mots_cles": [],
+               "resume": "Résumé \"accentué\"\nsur deux lignes", "note": 4, "justification": "-2 points",
+               "favori": True}
+
+    def test_json_et_csv_relisibles(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            fichier_json, fichier_csv = export.exporter([self.ARTICLE], dossier)
+            self.assertEqual(json.loads(fichier_json.read_text(encoding="utf-8")), [self.ARTICLE])
+            with open(fichier_csv, encoding="utf-8-sig", newline="") as entree:
+                lignes = list(csv.DictReader(entree))
+        self.assertEqual(len(lignes), 1)
+        ligne = lignes[0]
+        self.assertEqual(list(ligne), export.COLONNES)
+        self.assertEqual(ligne["source"], "Source, avec virgule")
+        self.assertEqual(ligne["resume"], "Résumé \"accentué\"\nsur deux lignes")
+        self.assertEqual(ligne["tags"], "LLM, Outils dev")
+        self.assertEqual(ligne["mots_cles"], "")
+        self.assertEqual((ligne["note"], ligne["favori"]), ("4", "oui"))
+
+    def test_aucune_formule_dans_le_csv(self):
+        # Un titre venu d'un flux RSS ne doit jamais devenir une formule dans un tableur
+        for debut in export.DEBUTS_DE_FORMULE:
+            with self.subTest(debut=debut):
+                self.assertEqual(export.cellule(debut + "1+1"), "'" + debut + "1+1")
+        self.assertEqual(export.cellule(self.ARTICLE["titre"])[0], "'")
+        self.assertEqual(export.cellule("Texte normal"), "Texte normal")
+        self.assertEqual(export.cellule(None), "")
+
+    def test_lit_articles_json_du_site(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            fichier = Path(dossier) / "articles.json"
+            with self.assertRaises(FileNotFoundError):
+                export.lire_articles(fichier)
+            fichier.write_text(json.dumps({"genere_le": "x", "articles": [self.ARTICLE]}), encoding="utf-8")
+            self.assertEqual(export.lire_articles(fichier), [self.ARTICLE])
+            fichier.write_text("[]", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                export.lire_articles(fichier)
+
+    def test_commande_export(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            source = Path(dossier) / "articles.json"
+            source.write_text(json.dumps({"articles": [self.ARTICLE] * 3}), encoding="utf-8")
+            sortie = Path(dossier) / "sortie"
+            with mock.patch.object(export, "FICHIER_JSON", source), \
+                 mock.patch("builtins.print") as affichage:
+                self.assertEqual(point_entree.main(["export", str(sortie)]), 0)
+            self.assertEqual(len(json.loads((sortie / "veille-ia-articles.json").read_text(encoding="utf-8"))), 3)
+            self.assertTrue((sortie / "veille-ia-articles.csv").is_file())
+        self.assertIn("3 article(s) exporté(s)", affichage.call_args.args[0])
 
 
 if __name__ == "__main__":

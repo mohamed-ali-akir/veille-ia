@@ -28,6 +28,7 @@ COMMANDES = {
     "favoris": ("favoris", "synchroniser les favoris (réactions ⭐ sur Discord)"),
     "chercher": ("chercher", "chercher un article en ligne de commande [mot]"),
     "synthese": ("synthese", "brouillon de la synthèse du mois [AAAA-MM]"),
+    "export": ("export", "exporter les articles en JSON et CSV [dossier]"),
 }
 
 
