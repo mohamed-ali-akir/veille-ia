@@ -1273,7 +1273,7 @@ class TestSecuriteSite(unittest.TestCase):
 
     def test_chaque_page_a_une_csp_stricte(self):
         pages = sorted(self.DOSSIER.glob("*.html"))
-        self.assertEqual([page.name for page in pages], ["index.html", "methodologie.html"])
+        self.assertEqual([page.name for page in pages], ["index.html", "methodologie.html", "statistiques.html"])
         for page in pages:
             with self.subTest(page=page.name):
                 lecteur = LecteurPage()
