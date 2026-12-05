@@ -12,8 +12,8 @@ dossier syntheses/ (format Markdown, lisible sur GitHub) :
 Le script ne remplace jamais une synthèse existante,
 pour ne pas effacer l'analyse déjà écrite.
 
-Pour le lancer :  py synthese.py            -> mois en cours
-                  py synthese.py 2026-10    -> mois choisi
+Pour le lancer :  py -m veille synthese            -> mois en cours
+                  py -m veille synthese 2026-10    -> mois choisi
 =============================================================
 """
 
@@ -21,16 +21,15 @@ import re
 import sys
 from collections import Counter
 from datetime import datetime
-from pathlib import Path
 
-from alerte_discord import echapper_markdown
-from base import ouvrir_base
-from commun import adresse_pour_lien, etoiles
+from .alerte_discord import echapper_markdown
+from .base import ouvrir_base
+from .commun import RACINE, adresse_pour_lien, etoiles
 
 
 # ---------- Réglages ----------
 
-DOSSIER_SYNTHESES = Path(__file__).parent / "syntheses"
+DOSSIER_SYNTHESES = RACINE / "syntheses"
 NOMBRE_ARTICLES = 10
 
 MOIS_EN_FRANCAIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet",
@@ -71,7 +70,7 @@ def main():
     # Mois demandé (ex : "2026-10"), sinon le mois en cours
     mois = sys.argv[1] if len(sys.argv) > 1 else datetime.now().strftime("%Y-%m")
     if not mois_valide(mois):
-        print(f"Mois invalide : {mois!r}. Exemple : py synthese.py 2026-10")
+        print(f"Mois invalide : {mois!r}. Exemple : py -m veille synthese 2026-10")
         return
     annee, numero_mois = mois.split("-")
     nom_du_mois = f"{MOIS_EN_FRANCAIS[int(numero_mois) - 1]} {annee}"
@@ -133,7 +132,3 @@ def main():
     DOSSIER_SYNTHESES.mkdir(exist_ok=True)
     fichier.write_text("\n".join(lignes), encoding="utf-8")
     print(f"Brouillon créé : syntheses/{fichier.name} ({len(articles)} articles)")
-
-
-if __name__ == "__main__":
-    main()

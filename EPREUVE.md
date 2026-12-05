@@ -30,10 +30,10 @@ Fiche personnelle pour présenter et défendre le projet devant le jury.
    et cliquer sur **« Run workflow »** pour en lancer un en direct.
 5. **La méthodologie** : page « Méthodologie » (schéma + chiffres de l'entonnoir).
    Cliquer sur **« Flux RSS »** : « ma veille est elle-même une source qu'on peut suivre ».
-6. **Le code** : ouvrir `tri.py`, montrer la consigne envoyée à l'IA et `valider_resultat()`.
+6. **Le code** : ouvrir `src/veille/tri.py`, montrer la consigne envoyée à l'IA et `valider_resultat()`.
 
 **Plan B si internet ne marche pas** : `py -m http.server --directory docs` (site en local)
-ou `py chercher.py mot` (recherche en ligne de commande).
+ou `py -m veille chercher mot` (recherche en ligne de commande).
 
 ## 3. Points techniques à savoir expliquer
 
@@ -55,7 +55,7 @@ ou `py chercher.py mot` (recherche en ligne de commande).
 | **Faille XSS** | `app.js` | Texte inséré avec `textContent` et jamais `innerHTML` : un titre contenant `<script>` ne s'exécute pas. |
 | **Responsive** | `style.css` | `@media (max-width: 640px)` + grille CSS ; mode sombre avec `prefers-color-scheme`. |
 | **CI/CD** | `veille.yml` | GitHub Actions : déclenchement `cron` + bouton manuel, tests d'abord, puis la veille, puis `git push`. |
-| **Tests unitaires** | `tests.py` | 114 tests `unittest`, lancés avant chaque veille ; si un test échoue, rien n'est publié. |
+| **Tests unitaires** | `tests.py` | 134 tests `unittest`, lancés avant chaque veille ; si un test échoue, rien n'est publié. |
 | **Migration de base** | `base.py` | `CREATE TABLE IF NOT EXISTS` ne modifie pas une table existante : la colonne `justification` est ajoutée avec `ALTER TABLE`, seulement si `PRAGMA table_info` montre qu'elle manque. |
 | **Module partagé (DRY)** | `ia.py`, `base.py` | Le code d'appel à l'IA est écrit une fois et utilisé par `tri.py` et `essentiel.py` : seuls la consigne et le schéma changent. |
 | **IA explicable** | `tri.py` | L'IA justifie chaque note en une phrase : on peut comprendre (et contester) sa décision. |

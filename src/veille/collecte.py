@@ -10,8 +10,8 @@ Ce script :
   4. ignore les articles déjà enregistrés (pas de doublons)
      et les articles trop anciens (plus de 30 jours)
 
-Pour le lancer :  py collecte.py   (Windows)
-                  python collecte.py   (Linux / GitHub Actions)
+Pour le lancer :  py -m veille collecte   (Windows)
+                  python -m veille collecte   (Linux / GitHub Actions)
 =============================================================
 """
 
@@ -21,21 +21,20 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from urllib.parse import urlsplit
 
 import feedparser  # bibliothèque qui sait lire les flux RSS
 import yaml        # bibliothèque qui sait lire le fichier sources.yml
 
-from base import ouvrir_base  # notre module partagé (base.py)
-from commun import USER_AGENT
-from reseau import ERREURS_RESEAU, lire_reponse
+from .base import ouvrir_base  # notre module partagé (base.py)
+from .commun import RACINE, USER_AGENT
+from .reseau import ERREURS_RESEAU, lire_reponse
 
 
 # ---------- Réglages ----------
 
 # Fichier qui contient la liste des sources
-FICHIER_SOURCES = Path(__file__).parent / "sources.yml"
+FICHIER_SOURCES = RACINE / "sources.yml"
 
 # On ignore les articles publiés il y a plus de X jours.
 # Sans cette limite, certains flux (OpenAI, Hugging Face) envoient
@@ -317,8 +316,3 @@ def main():
     if sources_en_erreur:
         print(f"Sources à vérifier        : {', '.join(sources_en_erreur)}")
     print("----------------------------------------")
-
-
-# Lance main() seulement si on exécute ce fichier directement
-if __name__ == "__main__":
-    main()

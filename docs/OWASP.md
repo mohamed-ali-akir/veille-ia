@@ -56,7 +56,7 @@
 - **Ce qui protège** : chaque job déclare ses permissions, au plus juste : `tests.yml:16` (`contents: read`),
   `veille.yml:40-42` et `favoris.yml:38-39` (`contents: write` seulement pour pousser sur `data`), `site.yml`
   (Pages). Aucun workflow n'utilise `pull_request_target`. Le bot Discord n'a que deux droits (voir le salon, lire
-  l'historique, `favoris.py:17-20`). Le nouvel `audit-ia.yml` ne donne aucun droit d'écriture au job qui lance l'IA.
+  l'historique, `src/veille/favoris.py:17-20`). Le nouvel `audit-ia.yml` ne donne aucun droit d'écriture au job qui lance l'IA.
 - **Ce qui manque** : F4, toute personne du salon peut marquer un favori.
 - **Gravité** : faible (salon privé, effet limité à l'onglet « Favoris »).
 - **Piste F4** : lire la liste des utilisateurs de la réaction (`GET /channels/{id}/messages/{id}/reactions/⭐`) et ne
@@ -67,13 +67,13 @@
 
 - **Ce qui protège** : CSP stricte sur chaque page (`docs/index.html:9`, idem `methodologie.html`, `statistiques.html`) :
   `default-src 'none'; script-src 'self'; base-uri 'none'; form-action 'none'`, aucun script ni style en ligne.
-  `yaml.safe_load` pour les réglages (`collecte.py:72`, `tri.py`). Fichiers de secrets ignorés (`.gitignore`).
+  `yaml.safe_load` pour les réglages (`src/veille/collecte.py:71`, `src/veille/tri.py`). Fichiers de secrets ignorés (`.gitignore`).
 - **Ce qui manque** : F1, une CSP en `meta` ne peut pas porter `frame-ancestors` et GitHub Pages ne permet pas
   d'en-têtes HTTP. F2, `actions/checkout` sans `persist-credentials: false` dans `tests.yml:25`.
 - **Gravité** : faible (site sans action sensible à détourner ; jeton en lecture seule).
 - **Pistes** : F1, rien de simple sur Pages (un CDN devant le site pourrait ajouter l'en-tête). F2, ajouter
   `persist-credentials: false` à `tests.yml` (pas fait ici : cet audit ne modifie pas les workflows existants).
-- **Contrôle automatique** : `TestSecuriteSite` (`tests.py:1410`) vérifie la CSP et l'absence de script en ligne.
+- **Contrôle automatique** : `TestSecuriteSite` (`tests.py:1416`) vérifie la CSP et l'absence de script en ligne.
 
 ### A03 Défaillances de la chaîne d'approvisionnement logicielle
 
@@ -88,7 +88,7 @@
 ### A04 Défaillances cryptographiques
 
 - **Ce qui protège** : aucun secret dans le code (variables d'environnement, README « Secrets ») ; la clé Gemini part
-  dans un en-tête et jamais dans l'adresse (`ia.py:96`) ; toutes les API et sources sont en HTTPS.
+  dans un en-tête et jamais dans l'adresse (`src/veille/ia.py:96`) ; toutes les API et sources sont en HTTPS.
   Aucune donnée personnelle n'est stockée (la base ne contient que des articles publics et des identifiants Discord).
 - **Ce qui manque** : rien de notable. Le jeton `CLAUDE_CODE_OAUTH_TOKEN` du nouveau workflow est un secret de dépôt,
   invisible pour les PR venues d'un fork.
@@ -99,33 +99,33 @@
 ### A05 Injection
 
 - **Ce qui protège** :
-  - SQL : requêtes paramétrées partout ; noms de colonnes de la migration vérifiés (`base.py:127-138`) ; `LIKE` échappé
-    (`chercher.py:34`).
+  - SQL : requêtes paramétrées partout ; noms de colonnes de la migration vérifiés (`src/veille/base.py:129-140`) ; `LIKE` échappé
+    (`src/veille/chercher.py:34`).
   - Site (XSS) : textes insérés avec `textContent` (`docs/app.js:55-58`), liens limités à `http`/`https`
-    (`docs/app.js:65`, `:213`, `:317`), `rel="noopener"`. Liens refusés dès la collecte (`collecte.py:114`).
-  - Discord : caractères Markdown neutralisés (`alerte_discord.py:56-61`, `:112-114`, `essentiel.py:188-190`), aucune
-    mention autorisée (`alerte_discord.py:135`).
-  - Flux RSS : XML écrit par ElementTree, caractères interdits retirés (`generer_site.py:162`).
-  - Fichiers : nom du mois vérifié avant d'écrire (`synthese.py:42`).
+    (`docs/app.js:65`, `:213`, `:317`), `rel="noopener"`. Liens refusés dès la collecte (`src/veille/collecte.py:113`).
+  - Discord : caractères Markdown neutralisés (`src/veille/alerte_discord.py:56-61`, `:112-114`, `src/veille/essentiel.py:188-190`), aucune
+    mention autorisée (`src/veille/alerte_discord.py:135`).
+  - Flux RSS : XML écrit par ElementTree, caractères interdits retirés (`src/veille/generer_site.py:161`).
+  - Fichiers : nom du mois vérifié avant d'écrire (`src/veille/synthese.py:41`).
 - **Constat E1 (élevée, corrigé)** : les lecteurs RSS affichent `<description>` comme du HTML. Le résumé de l'IA y
   était écrit tel quel (ElementTree n'échappe que pour le XML) : un article piégé qui fait écrire
   `<a href="https://pirate…">` ou `<img src="https://pirate…/pixel.gif">` à l'IA publiait un vrai lien d'hameçonnage ou
   un pixel espion chez chaque abonné du flux. Prouvé avec `feedparser` : le lien et l'image passaient.
-  **Correction** : `html.escape(…, quote=False)` avant d'écrire la description (`generer_site.py:208`) ; le lecteur
+  **Correction** : `html.escape(…, quote=False)` avant d'écrire la description (`src/veille/generer_site.py:207`) ; le lecteur
   affiche le texte `<a href=…>`, sans lien. Test d'abord en échec, puis vert : `test_flux_rss_ne_publie_aucune_balise`.
   `quote=False` car `<description>` est un contenu d'élément et non un attribut : seuls `<`, `>` et `&` y sont
   dangereux, et échapper `'` et `"` laissait `&#x27;` et `&quot;` dans les lecteurs en texte brut
-  (test `test_apostrophes_et_guillemets_lisibles_dans_la_description`, `tests.py:1039`).
+  (test `test_apostrophes_et_guillemets_lisibles_dans_la_description`, `tests.py:1045`).
 - **Constat F5 (faible)** : le titre du flux RSS garde `<` et `>`. Les lecteurs actuels (dont feedparser) le lisent
   comme du texte brut, d'où la gravité faible. Piste : remplacer `<` et `>` par `‹` et `›` dans les titres du flux.
-- **Contrôle automatique** : `TestArticlePiege` (`tests.py:1271`), `TestDiscordSecurite`, `TestLiens`, `TestBase`,
+- **Contrôle automatique** : `TestArticlePiege` (`tests.py:1277`), `TestDiscordSecurite`, `TestLiens`, `TestBase`,
   `TestSyntheseMensuelle`, et dans `tests_site.mjs` : « un article piégé… s'affiche comme du texte » et « le JavaScript
   du site n'insère jamais de HTML ».
 
 ### A06 Conception non sécurisée
 
 - **Ce qui protège** : la chaîne sépare les données (Python) de l'affichage (site statique) ; l'IA ne fait que proposer
-  un JSON, que le code vérifie (`tri.py:193-234`, `essentiel.py:132-181`) ; tout ce qui vient d'Internet est traité
+  un JSON, que le code vérifie (`src/veille/tri.py:193-234`, `src/veille/essentiel.py:132-181`) ; tout ce qui vient d'Internet est traité
   comme non fiable (README, « Sécurité »).
 - **Constat M1 (moyenne)** : la note de l'IA décide seule de la publication (« À la une », alerte Discord, flux RSS).
   Une injection de prompt réussie peut donc pousser un article piégé à 5/5. L'encadrement réduit ce risque sans
@@ -148,8 +148,8 @@
 ### A08 Défaillances d'intégrité des logiciels ou des données
 
 - **Ce qui protège** : réponses de l'IA validées avant enregistrement (note bornée, tags pris dans une liste fixe,
-  textes coupés : `tri.py:193-234`) ; chaque point de la synthèse doit renvoyer à un article vraiment fourni
-  (`essentiel.py:165`) ; identifiants Discord vérifiés avant de finir dans une adresse (`alerte_discord.py:177`) ;
+  textes coupés : `src/veille/tri.py:193-234`) ; chaque point de la synthèse doit renvoyer à un article vraiment fourni
+  (`src/veille/essentiel.py:165`) ; identifiants Discord vérifiés avant de finir dans une adresse (`src/veille/alerte_discord.py:177`) ;
   sauvegarde refusée si la branche `data` a bougé (`.github/sauvegarder-donnees.sh:43`, `--force-with-lease` `:66`).
 - **Constat F6 (faible)** : la branche `data` ne garde qu'un commit. Une base abîmée (bogue, mauvais lancement) remplace
   la bonne sans retour possible.
@@ -163,47 +163,47 @@
 - **Constat M3 (moyenne)** : une source muette, une IA qui refuse toutes les requêtes (clé expirée) ou une réponse de
   l'IA rejetée (signe possible d'injection) ne font pas échouer le workflow : personne n'est prévenu (déjà noté dans
   « Limites connues » du README pour les sources).
-- **Piste** : faire échouer `collecte.py` quand toutes les sources échouent, et envoyer sur Discord un court bilan des
+- **Piste** : faire échouer `src/veille/collecte.py` quand toutes les sources échouent, et envoyer sur Discord un court bilan des
   sources en erreur et des réponses rejetées (le webhook existe déjà).
 - **Contrôle automatique** : aucun pour l'instant.
 
 ### A10 Mauvaise gestion des conditions exceptionnelles
 
-- **Ce qui protège** : toutes les erreurs réseau regroupées (`reseau.py:27`), réponses limitées à 5 Mo (`reseau.py:36`,
-  `:47`), nouvel essai seulement pour les pannes passagères (`reseau.py:56`), erreurs de format de l'IA attrapées
-  (`tri.py:270-288`), arrêt propre sur quota 429 (`tri.py:274`), articles abandonnés après 3 essais, pages Discord mal
-  formées ignorées (`favoris.py:87`), dates impossibles ou futures neutralisées.
+- **Ce qui protège** : toutes les erreurs réseau regroupées (`src/veille/reseau.py:27`), réponses limitées à 5 Mo (`src/veille/reseau.py:36`,
+  `:47`), nouvel essai seulement pour les pannes passagères (`src/veille/reseau.py:56`), erreurs de format de l'IA attrapées
+  (`src/veille/tri.py:270-288`), arrêt propre sur quota 429 (`src/veille/tri.py:274`), articles abandonnés après 3 essais, pages Discord mal
+  formées ignorées (`src/veille/favoris.py:87`), dates impossibles ou futures neutralisées.
 - **Ce qui manque** : rien de notable.
 - **Gravité** : aucune.
 - **Contrôle automatique** : `TestReseau`, `TestEssaisIA`, `TestFavoris`, `TestAge`, `TestTelechargementConditionnel`.
 
 ## OWASP Top 10 pour les applications LLM (2025)
 
-Le dépôt envoie le titre et l'extrait de chaque article (texte venu d'Internet) à Gemini ou Mistral (`ia.py`), puis
+Le dépôt envoie le titre et l'extrait de chaque article (texte venu d'Internet) à Gemini ou Mistral (`src/veille/ia.py`), puis
 publie la réponse sur le site, dans le flux RSS et sur Discord.
 
 ### LLM01 Injection de prompt
 
-- **Ce qui protège** : la consigne et l'article partent dans deux messages séparés (`ia.py:86`, `:112`) ; l'article est
+- **Ce qui protège** : la consigne et l'article partent dans deux messages séparés (`src/veille/ia.py:86`, `:112`) ; l'article est
   encadré par `<donnees>…</donnees>` et ses `<` `>` sont remplacés pour qu'il ne puisse pas fermer la balise
-  (`ia.py:50-59`) ; la consigne rappelle de ne jamais obéir à ce texte (`ia.py:40`) ; la consigne ne contient aucun
-  texte d'article (`tri.py:146`, l'article est préparé à part par `tri.py:166`) ; format de réponse imposé (`ia.py:92`) puis vérifié.
+  (`src/veille/ia.py:50-59`) ; la consigne rappelle de ne jamais obéir à ce texte (`src/veille/ia.py:40`) ; la consigne ne contient aucun
+  texte d'article (`src/veille/tri.py:146`, l'article est préparé à part par `src/veille/tri.py:166`) ; format de réponse imposé (`src/veille/ia.py:92`) puis vérifié.
 - **Ce qui manque** : M1 (voir A06), l'IA peut quand même être convaincue de changer sa note.
 - **Gravité** : moyenne.
-- **Contrôle automatique** : `TestInjectionDeConsignes` (`tests.py:1213`), `TestArticlePiege` (titre piégé qui tente
+- **Contrôle automatique** : `TestInjectionDeConsignes` (`tests.py:1219`), `TestArticlePiege` (titre piégé qui tente
   de fermer les balises : une seule balise de début et de fin arrive à l'IA).
 
 ### LLM02 Divulgation d'informations sensibles
 
 - **Ce qui protège** : l'IA ne reçoit que des textes publics (titres, extraits, résumés) ; aucune donnée personnelle,
-  aucun secret ; la clé passe en en-tête (`ia.py:96`).
+  aucun secret ; la clé passe en en-tête (`src/veille/ia.py:96`).
 - **Gravité** : aucune.
 - **Contrôle automatique** : `test_cle_gemini_jamais_dans_l_adresse`.
 
 ### LLM05 Traitement de sortie non sécurisé
 
 - **Ce qui protège** : la sortie de l'IA est bornée avant publication (résumé 800 caractères, justification 250, note
-  0 à 5, 3 tags d'une liste fixe : `tri.py:215`, `:233` ; synthèse 400 caractères par texte : `essentiel.py:171`,
+  0 à 5, 3 tags d'une liste fixe : `src/veille/tri.py:215`, `:233` ; synthèse 400 caractères par texte : `src/veille/essentiel.py:171`,
   `:181`), puis échappée pour chaque destination : `textContent` sur le site, Markdown neutralisé sur Discord,
   et désormais HTML échappé dans le flux RSS (E1, corrigé).
 - **Constat M2 (moyenne)** : Discord transforme en lien toute adresse écrite en clair (`https://…`), même dans un texte
@@ -222,10 +222,10 @@ publie la réponse sur le site, dans le flux RSS et sur Discord.
 
 ### LLM10 Consommation non bornée
 
-- **Ce qui protège** : 50 articles au plus par lancement (`tri.py:42`), une pause de 5 s entre deux appels
-  (`tri.py:46`), 3 essais par article (`tri.py:51`), arrêt après 3 pannes de suite (`tri.py:55`) ou au premier 429,
-  extrait limité à 1000 caractères (`collecte.py:85`), 200 nouveaux articles par flux (`collecte.py:64`), délai de
-  60 s par appel (`ia.py:73`), réponse limitée à 5 Mo. Côté revue des PR : `--max-turns 30`, `timeout-minutes: 20`,
+- **Ce qui protège** : 50 articles au plus par lancement (`src/veille/tri.py:42`), une pause de 5 s entre deux appels
+  (`src/veille/tri.py:46`), 3 essais par article (`src/veille/tri.py:51`), arrêt après 3 pannes de suite (`src/veille/tri.py:55`) ou au premier 429,
+  extrait limité à 1000 caractères (`src/veille/collecte.py:84`), 200 nouveaux articles par flux (`src/veille/collecte.py:63`), délai de
+  60 s par appel (`src/veille/ia.py:73`), réponse limitée à 5 Mo. Côté revue des PR : `--max-turns 30`, `timeout-minutes: 20`,
   une seule revue à la fois par PR.
 - **Constat F7 (faible)** : aucun plafond de jetons de sortie n'est demandé à l'API.
 - **Piste F7** : ajouter `maxOutputTokens` (Gemini) et `max_tokens` (Mistral), environ 1024, avec un test sur le corps

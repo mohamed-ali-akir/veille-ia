@@ -1,0 +1,131 @@
+# =============================================================
+#  RELEASE : publication d'une version (tag v*)
+# =============================================================
+#  Quand un tag comme v1.0.0 est poussé, ce workflow crée la
+#  release GitHub de cette version :
+#    - texte : la section de la version dans CHANGELOG.md, suivie
+#      du nombre d'articles de la base ;
+#    - pièces jointes : l'export des articles en JSON et en CSV,
+#      fait depuis la branche data (docs/articles.json).
+#
+#  La release ne part que sur un tag v* : pas de lancement manuel.
+#  Relancer le job d'une exécution existante (« Re-run jobs »)
+#  remplace le texte et les fichiers de la release.
+#  Aucun secret : le jeton du job suffit pour créer la release.
+# =============================================================
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+# Aucun droit par défaut : le job déclare les siens
+permissions: {}
+
+# Deux publications ne se marchent jamais dessus
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref_type == 'tag'  # ceinture et bretelles : jamais depuis une branche
+    runs-on: ubuntu-latest
+    timeout-minutes: 10  # moins d'une minute d'habitude
+    permissions:
+      # Créer la release et y attacher les fichiers
+      contents: write
+    # Le code est le paquet src/veille : « python -m veille export » le trouve ainsi
+    env:
+      PYTHONPATH: src
+    steps:
+      # Le nom du tag est vérifié avant tout usage, et ne passe ensuite que par l'environnement
+      - name: Vérifier le nom du tag
+        id: tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag invalide : attendu vMAJEUR.MINEUR.CORRECTIF (ex. v1.0.0)."
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      # Actions désignées par leur commit (SHA) et non par une étiquette : voir veille.yml
+      - name: Récupérer le code du tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
+          persist-credentials: false  # aucun jeton laissé dans .git/config
+
+      - name: Récupérer la base (branche data)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: data
+          path: .donnees
+          persist-credentials: false
+
+      - name: Installer Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      # L'export n'utilise que des bibliothèques intégrées à Python : pas de "pip install"
+      - name: Exporter les articles et écrire le texte de la release
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          cp .donnees/docs/articles.json docs/articles.json
+          export_dir="$RUNNER_TEMP/export"
+          python -m veille export "$export_dir"
+          for extension in json csv; do
+            mv "$export_dir/veille-ia-articles.$extension" "$export_dir/veille-ia-articles-$TAG.$extension"
+          done
+
+          nombre="$(jq 'length' "$export_dir/veille-ia-articles-$TAG.json")"
+          collectes="$(jq '.statistiques.collectes // "?"' docs/articles.json)"
+          genere_le="$(jq -r '.genere_le // "date inconnue"' docs/articles.json)"
+
+          # Section de la version dans CHANGELOG.md (sans les liens de bas de page)
+          version="${TAG#v}"
+          awk -v titre="## [$version]" '
+            index($0, titre) == 1 { garde = 1; next }
+            /^## \[/              { garde = 0 }
+            /^\[[^]]+\]: /        { next }
+            garde
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::CHANGELOG.md n'a pas de section [$version] : ajouter la section avant de poser le tag."
+            exit 1
+          fi
+
+          {
+            echo
+            echo "## Export de la base"
+            echo
+            echo "La base compte **$nombre articles** publiés sur le site (notés par l'IA), sur $collectes articles collectés."
+            echo "Données de la branche \`data\` générées le $genere_le (UTC)."
+            echo
+            echo "Pièces jointes : \`veille-ia-articles-$TAG.json\` et \`veille-ia-articles-$TAG.csv\` (UTF-8)."
+          } >> "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Publier la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          fichiers=("$RUNNER_TEMP/export/veille-ia-articles-$TAG.json" "$RUNNER_TEMP/export/veille-ia-articles-$TAG.csv")
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            # Relance : le texte et les fichiers de la release existante sont remplacés
+            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+            gh release upload "$TAG" "${fichiers[@]}" --clobber
+          else
+            gh release create "$TAG" "${fichiers[@]}" --verify-tag \
+              --title "Veille IA $TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          fi

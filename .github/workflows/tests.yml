@@ -20,6 +20,9 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 10  # les tests durent moins d'une minute
+    # Le code est le paquet src/veille : les tests le trouvent ainsi, sans l'installer
+    env:
+      PYTHONPATH: src
     steps:
       # Actions désignées par leur commit (SHA) et non par une étiquette : voir veille.yml
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

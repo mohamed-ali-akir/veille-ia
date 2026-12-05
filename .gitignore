@@ -1,6 +1,8 @@
 # Fichiers créés automatiquement par Python
 __pycache__/
 *.pyc
+# Créé par « pip install -e . » (paquet installé en mode éditable)
+*.egg-info/
 
 # Fichiers de secrets : ne JAMAIS les envoyer sur GitHub
 .env

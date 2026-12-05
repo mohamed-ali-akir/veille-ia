@@ -19,7 +19,7 @@ Pour LIRE les réactions, il faut un bot Discord avec un jeton
 secret (DISCORD_BOT_TOKEN). Il n'a que deux droits : voir le
 salon et lire l'historique (principe du moindre privilège).
 
-Pour le lancer :  py favoris.py
+Pour le lancer :  py -m veille favoris
 =============================================================
 """
 
@@ -30,10 +30,10 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-from alerte_discord import (PAUSE_ENTRE_MESSAGES, creer_carte, envoyer_sur_discord,
+from .alerte_discord import (PAUSE_ENTRE_MESSAGES, creer_carte, envoyer_sur_discord,
                             identifiant_discord, refuse_pour_son_contenu, supprimer_sur_discord)
-from base import ouvrir_base
-from reseau import ERREURS_RESEAU, lire_reponse
+from .base import ouvrir_base
+from .reseau import ERREURS_RESEAU, lire_reponse
 
 
 # ---------- Réglages ----------
@@ -276,7 +276,3 @@ def synchroniser_salon_favoris(connexion, url_favoris):
             (article["discord_message_id"],),
         )
         connexion.commit()  # même raison : une suppression faite n'est jamais perdue
-
-
-if __name__ == "__main__":
-    main()

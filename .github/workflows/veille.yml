@@ -37,6 +37,10 @@ jobs:
     # Une veille dure moins de 15 minutes (attente des favoris comprise, 15 min au plus) :
     # au-delà de 45, un site bloqué la retiendrait jusqu'à 6 heures (durée par défaut)
     timeout-minutes: 45
+    # Le code est le paquet src/veille : « python -m veille <commande> » le trouve ainsi,
+    # sans l'installer (rien d'autre n'est téléchargé que requirements.txt, empreintes vérifiées)
+    env:
+      PYTHONPATH: src
     permissions:
       # Autorise le job à enregistrer (push) la base sur la branche data
       contents: write
@@ -100,23 +104,23 @@ jobs:
         run: python -m unittest -v tests
 
       - name: "Étape 1 : collecter les articles"
-        run: python collecte.py
+        run: python -m veille collecte
 
       - name: "Étape 2 : trier (mots-clés + IA)"
-        run: python tri.py
+        run: python -m veille tri
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
 
       - name: "Bonus : l'essentiel de la semaine (tous les 7 jours)"
-        run: python essentiel.py
+        run: python -m veille essentiel
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
 
       - name: "Bonus : favoris (réactions ⭐ sur Discord)"
-        run: python favoris.py
+        run: python -m veille favoris
         env:
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
           DISCORD_WEBHOOK_FAVORIS: ${{ secrets.DISCORD_WEBHOOK_FAVORIS }}
@@ -127,11 +131,11 @@ jobs:
       # ne serait pas marqué comme envoyé dans le dépôt, et il serait renvoyé en double.
       - name: "Étape 3 : générer les données du site"
         if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
-        run: python generer_site.py
+        run: python -m veille site
 
       - name: "Bonus : alertes Discord"
         if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
-        run: python alerte_discord.py
+        run: python -m veille alertes
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
 

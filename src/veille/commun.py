@@ -10,6 +10,12 @@ il fallait penser à le modifier partout.
 =============================================================
 """
 
+from pathlib import Path
+
+# Racine du dépôt (src/veille/commun.py, trois niveaux plus haut). La base (data/),
+# les réglages (sources.yml, mots_cles.yml) et le site (docs/) y restent, hors du paquet.
+RACINE = Path(__file__).resolve().parents[2]
+
 # Adresse du site, ajoutée dans les messages Discord et dans le flux RSS
 URL_SITE = "https://mohamed-ali-akir.github.io/veille-ia/"
 

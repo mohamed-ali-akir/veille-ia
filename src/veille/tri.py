@@ -18,24 +18,24 @@ Ce script travaille en deux phases :
 
 La clé de l'API est lue dans GEMINI_API_KEY (ou MISTRAL_API_KEY).
 
-Pour le lancer :  py tri.py
+Pour le lancer :  py -m veille tri
 =============================================================
 """
 
 import re
 import time
-from pathlib import Path
 
 import yaml
 
-from base import ouvrir_base
-from ia import RAPPEL_DONNEES, choisir_ia, encadrer_donnees
-from reseau import ERREURS_RESEAU
+from .base import ouvrir_base
+from .commun import RACINE
+from .ia import RAPPEL_DONNEES, choisir_ia, encadrer_donnees
+from .reseau import ERREURS_RESEAU
 
 
 # ---------- Réglages ----------
 
-FICHIER_MOTS_CLES = Path(__file__).parent / "mots_cles.yml"
+FICHIER_MOTS_CLES = RACINE / "mots_cles.yml"
 
 # Nombre maximum d'articles envoyés à l'IA à chaque lancement
 # (l'offre gratuite limite le nombre de requêtes par jour)
@@ -338,7 +338,3 @@ def main():
     phase_1_mots_cles(connexion)
     phase_2_ia(connexion)
     connexion.close()
-
-
-if __name__ == "__main__":
-    main()

@@ -35,6 +35,10 @@ jobs:
     # Moins d'une minute d'habitude : au-delà de 15, quelque chose est bloqué
     # (et la veille attendrait ce favori jusqu'à abandonner)
     timeout-minutes: 15
+    # Le code est le paquet src/veille : « python -m veille <commande> » le trouve ainsi,
+    # sans l'installer (rien d'autre n'est téléchargé que requirements.txt, empreintes vérifiées)
+    env:
+      PYTHONPATH: src
     permissions:
       contents: write
       # Lecture de la liste des lancements (pour savoir si une veille tourne)
@@ -78,23 +82,23 @@ jobs:
         with:
           python-version: "3.12"
 
-      # favoris.py et generer_site.py n'utilisent que des bibliothèques
-      # intégrées à Python : pas besoin de "pip install"
+      # La commande favoris n'utilise que des bibliothèques intégrées
+      # à Python : pas besoin de "pip install" pour elle
       - name: Lire les réactions ⭐ sur Discord
         if: ${{ steps.verification.outputs.libre == 'true' }}
-        run: python favoris.py
+        run: python -m veille favoris
         env:
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
           DISCORD_WEBHOOK_FAVORIS: ${{ secrets.DISCORD_WEBHOOK_FAVORIS }}
 
-      # "!cancelled()" : cette étape tourne même si favoris.py a planté en cours de route.
+      # "!cancelled()" : cette étape tourne même si la commande favoris a planté en cours de route.
       # Il enregistre la base après chaque favori : ce qui a déjà été fait (copie envoyée
       # dans #favoris) doit être sauvegardé, sinon ce serait refait en double.
       # Le second argument du script de sauvegarde est la version de la branche data lue
       # au départ : si elle a changé entre-temps, la sauvegarde est refusée au lieu
       # d'écraser le travail plus récent avec une base périmée.
       # "steps.base.outcome" : si la base n'a pas pu être récupérée, il n'y a rien à
-      # sauvegarder. Avant, generer_site.py créait alors une base vide, qui remplaçait
+      # sauvegarder. Avant, la génération du site créait alors une base vide, qui remplaçait
       # la vraie sur la branche data.
       - name: Sauvegarder si les favoris ont changé
         id: sauvegarde
@@ -105,7 +109,7 @@ jobs:
             echo "Aucun changement de favoris : rien à faire."
             echo "change=false" >> "$GITHUB_OUTPUT"
           else
-            python generer_site.py
+            python -m veille site
             bash .github/sauvegarder-donnees.sh "Favoris mis à jour depuis Discord" "$(git rev-parse origin/data)"
           fi
 

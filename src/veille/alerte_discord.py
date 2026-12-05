@@ -15,7 +15,7 @@ Chaque article est envoyé dans un message SÉPARÉ, dont on garde
 l'identifiant : si je réagis avec ⭐ sous le message, favoris.py
 saura de quel article il s'agit.
 
-Pour le lancer :  py alerte_discord.py
+Pour le lancer :  py -m veille alertes
 =============================================================
 """
 
@@ -26,9 +26,9 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-from base import ouvrir_base
-from commun import URL_SITE, USER_AGENT, etoiles
-from reseau import ERREURS_RESEAU, lire_reponse
+from .base import ouvrir_base
+from .commun import URL_SITE, USER_AGENT, etoiles
+from .reseau import ERREURS_RESEAU, lire_reponse
 
 
 # ---------- Réglages ----------
@@ -263,7 +263,3 @@ def main():
     else:
         print("Aucun nouvel article important à envoyer sur Discord.")
     connexion.close()
-
-
-if __name__ == "__main__":
-    main()
