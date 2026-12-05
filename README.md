@@ -50,28 +50,35 @@ Réagis avec ⭐ pour l'ajouter à tes favoris      <- pied de carte
 | Base de données | SQLite (module `sqlite3` de Python) | fournie avec Python |
 | IA | API Google Gemini, ou Mistral s'il n'y a pas de clé Gemini | `gemini-flash-lite-latest`, `mistral-small-latest` |
 | Site | HTML, CSS et JavaScript sans framework, publié par GitHub Pages | |
-| Automatisation | GitHub Actions (4 workflows) | |
+| Automatisation | GitHub Actions (6 workflows) | |
 | Alertes et favoris | Discord (webhook pour écrire, bot pour lire les réactions) | API v10 |
 
 ## Utilisation sur mon PC (Windows)
 
+Le code est un paquet Python, `veille-ia` (dossier `src/veille/`, décrit par `pyproject.toml`), avec un seul
+point d'entrée : `py -m veille <commande>` (`py -m veille --aide` liste les commandes).
+
 ```bash
-py -m pip install -r requirements.txt   # installer les bibliothèques (une seule fois)
+py -m pip install -r requirements.txt   # installer les bibliothèques, empreintes vérifiées (une seule fois)
+py -m pip install --no-deps -e .        # installer le paquet en mode éditable (une seule fois)
 git fetch origin data                   # récupérer les dernières données de la veille...
 git restore --source=origin/data --worktree -- data/veille.db docs/articles.json docs/flux.xml   # ...et les copier ici
-py collecte.py                          # récupérer les nouveaux articles
-py tri.py                               # filtrer + analyser par l'IA
-py essentiel.py --forcer                # écrire l'essentiel de la semaine tout de suite
-py generer_site.py                      # mettre à jour docs/articles.json et docs/flux.xml
-py alerte_discord.py                    # envoyer les alertes Discord
-py favoris.py                           # synchroniser les favoris (réactions ⭐)
+py -m veille collecte                   # récupérer les nouveaux articles
+py -m veille tri                        # filtrer + analyser par l'IA
+py -m veille essentiel --forcer         # écrire l'essentiel de la semaine tout de suite
+py -m veille site                       # mettre à jour docs/articles.json et docs/flux.xml
+py -m veille alertes                    # envoyer les alertes Discord
+py -m veille favoris                    # synchroniser les favoris (réactions ⭐)
 py -m unittest -v tests                 # lancer les tests
-py chercher.py agent                    # chercher un article en ligne de commande
-py synthese.py                          # brouillon de la synthèse du mois (syntheses/)
+py -m veille chercher agent             # chercher un article en ligne de commande
+py -m veille synthese                   # brouillon de la synthèse du mois (syntheses/)
+py -m veille export                     # exporter les articles en JSON et CSV (export/)
 py -m http.server --directory docs      # voir le site sur http://localhost:8000
 ```
 
-Sous Linux (GitHub Actions), on remplace `py` par `python`.
+Sous Linux (GitHub Actions), on remplace `py` par `python`. Les workflows n'installent pas le paquet :
+ils donnent `PYTHONPATH=src`, ce qui revient au même sans rien télécharger d'autre que `requirements.txt`.
+La base, les réglages (`sources.yml`, `mots_cles.yml`) et le site (`docs/`) restent à la racine du dépôt.
 
 > ⚠️ GitHub Actions modifie la base deux fois par jour. Avant de travailler sur mon PC, je récupère
 > les dernières données (les deux commandes `git` ci-dessus). Les fichiers de données sont ignorés par git sur
@@ -80,7 +87,7 @@ Sous Linux (GitHub Actions), on remplace `py` par `python`.
 ## Tests
 
 ```bash
-py -m unittest -v tests                 # tous les tests (ou : py tests.py)
+py -m unittest -v tests                 # tous les tests (paquet installé, voir plus haut)
 node --test tests_site.mjs              # tests du JavaScript du site (surlignage de la recherche)
 ```
 
@@ -88,12 +95,20 @@ Les tests tournent **sans internet et sans clé d'API** : les réponses du rése
 Ils vérifient le nettoyage des textes, le refus des liens qui ne sont pas `http`/`https`, les doublons,
 le filtre par mots-clés, la vérification des réponses de l'IA, la séparation entre la consigne et les articles,
 les messages Discord (mentions, caractères spéciaux), la base (migration, noms de colonnes), le flux RSS,
-les pannes réseau, les favoris et la Content-Security-Policy des pages du site.
+les pannes réseau, les favoris, la Content-Security-Policy des pages du site, le point d'entrée `python -m veille`,
+l'export CSV (aucune cellule ne peut devenir une formule) et l'accord entre `pyproject.toml`, `requirements.txt`,
+`CHANGELOG.md` et les commandes lancées par les workflows.
 
-À ce jour, la suite compte **112 tests Python** et **2 tests Node** (celui du JavaScript du site), tous réussis au dernier run de `tests.yml` sur `main`.
+Au 05/12/2026, la suite compte **134 tests Python** et **10 tests Node** (JavaScript du site), tous réussis en local.
 
 Ils sont lancés par `tests.yml` à chaque push et pull request (avec ceux du site), et par `veille.yml` avant chaque veille :
 si un test échoue, la veille ne tourne pas.
+
+## Versions et releases
+
+Les évolutions sont notées dans [CHANGELOG.md](CHANGELOG.md). Pousser un tag `vX.Y.Z` lance `release.yml`,
+qui crée la release GitHub : son texte reprend la section de la version dans le CHANGELOG et donne le nombre
+d'articles de la base, et l'export des articles (JSON et CSV, depuis la branche `data`) y est attaché.
 
 ## Architecture
 
@@ -137,18 +152,23 @@ Toute la chaîne est lancée **deux fois par jour** par **GitHub Actions**
 veille-ia/
 ├── sources.yml            liste des flux RSS (modifiable sans toucher au code)
 ├── mots_cles.yml          mots-clés du filtre
-├── base.py                ouverture de la base SQLite (structure des tables, migration)
-├── ia.py                  appel à l'IA (Gemini ou Mistral), partagé par tri et essentiel
-├── reseau.py              erreurs réseau et nouvel essai automatique en cas de panne passagère
-├── commun.py              ce qui sert à plusieurs scripts (adresse du site, note en étoiles, adresse d'un lien)
-├── collecte.py            étape 1 : récupérer
-├── tri.py                 étape 2 : trier (mots-clés + IA)
-├── generer_site.py        étape 3 : exporter pour le site
-├── essentiel.py           « L'essentiel de la semaine » (synthèse IA tous les 7 jours)
-├── alerte_discord.py      bonus : alertes Discord
-├── favoris.py             favoris : réactions ⭐ sur Discord → base → site
-├── chercher.py            recherche en ligne de commande (secours)
-├── synthese.py            brouillon de synthèse mensuelle → syntheses/
+├── pyproject.toml         description du paquet veille-ia (version, bibliothèques)
+├── CHANGELOG.md           journal des versions
+├── src/veille/            le code (paquet Python), lancé par « py -m veille <commande> »
+│   ├── __main__.py        point d'entrée unique : liste des commandes
+│   ├── base.py            ouverture de la base SQLite (structure des tables, migration)
+│   ├── ia.py              appel à l'IA (Gemini ou Mistral), partagé par tri et essentiel
+│   ├── reseau.py          erreurs réseau et nouvel essai automatique en cas de panne passagère
+│   ├── commun.py          ce qui sert à plusieurs scripts (adresse du site, note en étoiles, adresse d'un lien)
+│   ├── collecte.py        étape 1 : récupérer
+│   ├── tri.py             étape 2 : trier (mots-clés + IA)
+│   ├── generer_site.py    étape 3 : exporter pour le site
+│   ├── essentiel.py       « L'essentiel de la semaine » (synthèse IA tous les 7 jours)
+│   ├── alerte_discord.py  bonus : alertes Discord
+│   ├── favoris.py         favoris : réactions ⭐ sur Discord → base → site
+│   ├── chercher.py        recherche en ligne de commande (secours)
+│   ├── synthese.py        brouillon de synthèse mensuelle → syntheses/
+│   └── export.py          export des articles en JSON et CSV (pièces jointes des releases)
 ├── tests.py               tests automatiques
 ├── tests_site.mjs         tests du JavaScript du site (Node, sans navigateur)
 ├── data/veille.db         la base de données (branche data)
@@ -166,7 +186,9 @@ veille-ia/
         ├── veille.yml     la veille complète, 2 fois par jour
         ├── favoris.yml    synchronisation des favoris ⭐, toutes les 5 minutes
         ├── site.yml       publication du site (code de main + données de data)
-        └── tests.yml      tests à chaque push et pull request
+        ├── tests.yml      tests à chaque push et pull request
+        ├── audit-ia.yml   revue de sécurité par IA de chaque pull request
+        └── release.yml    release d'un tag v* avec l'export de la base (JSON, CSV)
 ```
 
 ### Deux branches : le code et les données
