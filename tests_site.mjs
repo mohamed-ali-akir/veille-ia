@@ -149,3 +149,40 @@ test("un articles.json sans répartition affiche un message au lieu d'un tableau
     const elements = await chargerStatistiques({ genere_le: "2026-12-01T10:00:00+00:00", articles: [] });
     assert.match(elements["tableau-sources"].enfants[0].enfants[0].textContent, /Impossible de charger/);
 });
+
+// ---------- Article piégé (OWASP LLM05 : sortie de l'IA affichée sans risque) ----------
+
+/** Tous les éléments d'un arbre de faux éléments (l'élément lui-même compris). */
+function tousLesElements(element) {
+    return [element, ...(element.enfants ?? []).flatMap(tousLesElements)];
+}
+
+test("un article piégé (titre, résumé, lien) s'affiche comme du texte, sans lien dangereux", () => {
+    const app = chargerApp();
+    const piege = '<img src=x onerror="alert(1)">';
+    const carte = app.creerCarte({
+        titre: `Titre ${piege}`, url: "javascript:alert(1)", source: "Test",
+        resume: `Résumé ${piege} [Clique](https://pirate.test)`, justification: `<b>5/5</b> ${piege}`,
+        note: 5, tags: ["LLM"], date: "2026-12-01T10:00:00+00:00", collecte: "2026-12-01T10:00:00+00:00",
+    }, ["titre"]);
+    const elements = tousLesElements(carte);
+    // Seules les balises prévues par app.js : aucune balise venue des données
+    const balisesPrevues = new Set(["article", "div", "span", "h3", "a", "mark", "#texte", "p",
+        "details", "summary", "button"]);
+    for (const element of elements) assert.ok(balisesPrevues.has(element.balise), element.balise);
+    // Le lien "javascript:" n'est jamais rendu cliquable
+    const liens = elements.filter(element => element.balise === "a");
+    assert.equal(liens.length, 1);
+    assert.equal(liens[0].href, undefined);
+    // Le texte piégé est bien là, tel quel, comme du texte
+    const texte = elements.map(element => element.textContent).join("");
+    assert.ok(texte.includes(piege));
+    assert.ok(texte.includes("<b>5/5</b>"));
+});
+
+test("le JavaScript du site n'insère jamais de HTML (innerHTML, outerHTML, document.write...)", () => {
+    for (const fichier of ["app.js", "methodologie.js", "statistiques.js"]) {
+        const code = readFileSync(new URL(`./docs/${fichier}`, import.meta.url), "utf8");
+        assert.doesNotMatch(code, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function/, fichier);
+    }
+});
