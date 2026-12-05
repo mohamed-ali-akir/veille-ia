@@ -435,33 +435,50 @@ class TestExport(unittest.TestCase):
     def test_nombre_de_sources_actives_vient_de_la_configuration(self):
         # Le site affichait « 16 sources » : il comptait les noms présents dans les articles,
         # donc aussi les sources Reddit retirées de sources.yml mais restées dans la base.
-        sources = collecte.charger_sources()
-        self.assertEqual(generer_site.nombre_sources_actives(sources), len(sources))
+        sources = [{"nom": "A", "categorie": "Blogs"}, {"nom": "B", "categorie": "Blogs"}]
+        articles = [{"source": "A", "categorie": "Blogs"}, {"source": "B", "categorie": "Blogs"},
+                    {"source": "Reddit r/LocalLLaMA", "categorie": "Communauté"},
+                    {"source": "Reddit r/artificial", "categorie": "Communauté"}]
+        # 4 noms de source dans les articles, mais 2 sources dans la configuration
+        self.assertEqual(len({article["source"] for article in articles}), 4)
+        self.assertEqual(generer_site.nombre_sources_actives(sources), 2)
+        # Le nombre ne dépend pas des articles : sans aucun article, il reste 2
+        self.assertEqual(generer_site.calculer_repartition([], sources)["total_actives"], 0)
+        self.assertEqual(generer_site.nombre_sources_actives(sources), 2)
         # Un nom en double dans sources.yml ne compte qu'une fois
-        doublon = sources + [dict(sources[0])]
-        self.assertEqual(generer_site.nombre_sources_actives(doublon), len(sources))
+        self.assertEqual(generer_site.nombre_sources_actives(sources + [dict(sources[0])]), 2)
+        # Et sur la vraie configuration : autant de sources que de noms distincts, aucune Reddit
+        vraies = collecte.charger_sources()
+        self.assertEqual(generer_site.nombre_sources_actives(vraies), len({s["nom"] for s in vraies}))
+        self.assertFalse([s for s in vraies if s["nom"].startswith("Reddit")])
 
     def test_repartition_par_source_et_par_categorie(self):
         sources = [{"nom": "A", "categorie": "Actualité FR"}, {"nom": "B", "categorie": "Blogs"},
                    {"nom": "C", "categorie": "Blogs"}]
         articles = [{"source": "A", "categorie": "Actualité FR"}, {"source": "A", "categorie": "Actualité FR"},
                     {"source": "B", "categorie": "Blogs"},
+                    {"source": "Reddit ancien", "categorie": "Communauté"},
                     {"source": "Reddit ancien", "categorie": "Communauté"}]
         repartition = generer_site.calculer_repartition(articles, sources)
-        # Les plus fournies d'abord ; une source active sans article apparaît avec 0 ;
-        # une ancienne source encore dans la base reste comptée
+        # Sources actives seules, les plus fournies d'abord ; une source sans article apparaît avec 0
         self.assertEqual(repartition["par_source"], [
             {"nom": "A", "categorie": "Actualité FR", "nombre": 2},
             {"nom": "B", "categorie": "Blogs", "nombre": 1},
-            {"nom": "Reddit ancien", "categorie": "Communauté", "nombre": 1},
             {"nom": "C", "categorie": "Blogs", "nombre": 0},
         ])
+        # Les catégories ne comptent que les sources actives
         self.assertEqual(repartition["par_categorie"], [
             {"nom": "Actualité FR", "nombre": 2},
             {"nom": "Blogs", "nombre": 1},
-            {"nom": "Communauté", "nombre": 1},
         ])
-
+        # Les articles des sources retirées sont conservés, à part
+        self.assertEqual(repartition["retirees"], [
+            {"nom": "Reddit ancien", "categorie": "Communauté", "nombre": 2},
+        ])
+        self.assertEqual(repartition["total_actives"], 3)
+        self.assertEqual(repartition["total_retirees"], 2)
+        # Aucun article perdu : actives + retirées = tous les articles
+        self.assertEqual(repartition["total_actives"] + repartition["total_retirees"], len(articles))
 
 
 class TestBase(unittest.TestCase):

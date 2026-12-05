@@ -107,27 +107,39 @@ def nombre_sources_actives(sources):
 def calculer_repartition(articles, sources):
     """
     Compte les articles affichés par source et par catégorie (page Statistiques).
-    Les plus fournis d'abord. Une source active sans article apparaît avec 0 ;
-    une ancienne source dont les articles sont encore en base reste comptée.
+    « par_source » et « par_categorie » ne couvrent que les sources actives (celles de
+    sources.yml), les plus fournies d'abord ; une source active sans article apparaît avec 0.
+    Les articles d'anciennes sources retirées du fichier (Reddit) restent en base :
+    ils sont comptés à part, dans « retirees ».
     """
-    par_source = {}
+    actives = {}
     for source in sources:
-        par_source[source["nom"]] = {"nom": source["nom"], "categorie": source["categorie"], "nombre": 0}
+        actives[source["nom"]] = {"nom": source["nom"], "categorie": source["categorie"], "nombre": 0}
+    retirees = {}
     for article in articles:
-        ligne = par_source.setdefault(
-            article["source"],
-            {"nom": article["source"], "categorie": article["categorie"], "nombre": 0})
+        if article["source"] in actives:
+            ligne = actives[article["source"]]
+        else:
+            ligne = retirees.setdefault(
+                article["source"],
+                {"nom": article["source"], "categorie": article["categorie"], "nombre": 0})
         ligne["nombre"] += 1
 
     par_categorie = {}
-    for ligne in par_source.values():
+    for ligne in actives.values():
         categorie = par_categorie.setdefault(ligne["categorie"], {"nom": ligne["categorie"], "nombre": 0})
         categorie["nombre"] += ligne["nombre"]
 
     def classer(lignes):
         return sorted(lignes, key=lambda ligne: (-ligne["nombre"], ligne["nom"]))
 
-    return {"par_source": classer(par_source.values()), "par_categorie": classer(par_categorie.values())}
+    return {
+        "par_source": classer(actives.values()),
+        "par_categorie": classer(par_categorie.values()),
+        "retirees": classer(retirees.values()),
+        "total_actives": sum(ligne["nombre"] for ligne in actives.values()),
+        "total_retirees": sum(ligne["nombre"] for ligne in retirees.values()),
+    }
 
 
 def lire_essentiel(connexion):
