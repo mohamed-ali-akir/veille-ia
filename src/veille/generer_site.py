@@ -14,7 +14,7 @@ Le script écrit aussi docs/flux.xml : un flux RSS des articles
 importants (4 et 5 étoiles). Ma veille devient elle-même une
 source qu'on peut suivre dans n'importe quel lecteur RSS !
 
-Pour le lancer :  py generer_site.py
+Pour le lancer :  py -m veille site
 =============================================================
 """
 
@@ -23,17 +23,16 @@ import json
 import xml.etree.ElementTree as ET  # bibliothèque XML intégrée à Python
 from datetime import datetime, timezone
 from email.utils import format_datetime  # format de date imposé par le RSS
-from pathlib import Path
 
-from base import ouvrir_base
-from collecte import charger_sources
-from commun import URL_SITE, etoiles
+from .base import ouvrir_base
+from .collecte import charger_sources
+from .commun import RACINE, URL_SITE, etoiles
 
 
 # ---------- Réglages ----------
 
-FICHIER_JSON = Path(__file__).parent / "docs" / "articles.json"
-FICHIER_FLUX = Path(__file__).parent / "docs" / "flux.xml"
+FICHIER_JSON = RACINE / "docs" / "articles.json"
+FICHIER_FLUX = RACINE / "docs" / "flux.xml"
 
 # Le flux RSS contient seulement les articles importants, les plus récents
 NOTE_MINIMALE_FLUX = 4
@@ -246,7 +245,3 @@ def main():
     print(f"{len(articles)} article(s) exporté(s) dans {FICHIER_JSON.name}")
     print(f"Flux RSS mis à jour : {FICHIER_FLUX.name}")
     print(f"Statistiques : {statistiques}")
-
-
-if __name__ == "__main__":
-    main()

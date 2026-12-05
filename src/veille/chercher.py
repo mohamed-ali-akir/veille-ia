@@ -7,25 +7,25 @@ Ce petit script reste utile comme solution de secours
 (par exemple si internet ne marche pas pendant la démo).
 
 Exemples :
-    py chercher.py              -> les 10 derniers articles pertinents
-    py chercher.py agent        -> les articles qui parlent d'"agent"
-    py chercher.py "open source"
+    py -m veille chercher                -> les 10 derniers articles pertinents
+    py -m veille chercher agent          -> les articles qui parlent d'"agent"
+    py -m veille chercher "open source"
 =============================================================
 """
 
 import sys
 
-from base import FICHIER_BDD, ouvrir_base
+from .base import FICHIER_BDD, ouvrir_base
 
 
 def main():
     if not FICHIER_BDD.exists():
-        print("La base n'existe pas encore. Lance d'abord : py collecte.py")
+        print("La base n'existe pas encore. Lance d'abord : py -m veille collecte")
         return
 
     connexion = ouvrir_base()
 
-    # sys.argv contient ce qu'on a tapé après "py chercher.py"
+    # sys.argv contient ce qu'on a tapé après "py -m veille chercher"
     if len(sys.argv) > 1:
         mot = " ".join(sys.argv[1:])
         print(f'Recherche de "{mot}"...\n')
@@ -71,7 +71,3 @@ def main():
         print(f"  {article['source']} | {article['url']}\n")
 
     print(f"{len(articles)} article(s) affiché(s).")
-
-
-if __name__ == "__main__":
-    main()

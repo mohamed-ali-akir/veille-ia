@@ -27,7 +27,7 @@ import json
 import os
 import urllib.request
 
-from reseau import lire_json
+from .reseau import lire_json
 
 
 # ---------- Réglages ----------

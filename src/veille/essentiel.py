@@ -13,9 +13,9 @@ La synthèse est :
   - envoyée sur Discord (si DISCORD_WEBHOOK_URL existe), et
     renvoyée au lancement suivant si Discord ne l'a pas reçue.
 
-Pour le lancer :  py essentiel.py           -> seulement si la dernière
-                                               synthèse a plus de 7 jours
-                  py essentiel.py --forcer  -> tout de suite (pour la démo)
+Pour le lancer :  py -m veille essentiel           -> seulement si la dernière
+                                                    synthèse a plus de 7 jours
+                  py -m veille essentiel --forcer  -> tout de suite (pour la démo)
 =============================================================
 """
 
@@ -25,11 +25,11 @@ import sys
 import urllib.error
 from datetime import datetime, timedelta, timezone
 
-from alerte_discord import echapper_markdown, envoyer_sur_discord
-from base import ouvrir_base
-from commun import URL_SITE, adresse_pour_lien
-from ia import RAPPEL_DONNEES, choisir_ia, encadrer_donnees
-from reseau import ERREURS_RESEAU
+from .alerte_discord import echapper_markdown, envoyer_sur_discord
+from .base import ouvrir_base
+from .commun import URL_SITE, adresse_pour_lien
+from .ia import RAPPEL_DONNEES, choisir_ia, encadrer_donnees
+from .reseau import ERREURS_RESEAU
 
 
 # ---------- Réglages ----------
@@ -306,7 +306,3 @@ def main():
     if url_webhook:
         envoyer_synthese(connexion, url_webhook, curseur.lastrowid, essentiel, debut, fin)
     connexion.close()
-
-
-if __name__ == "__main__":
-    main()

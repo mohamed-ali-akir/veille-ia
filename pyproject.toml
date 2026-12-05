@@ -1,0 +1,34 @@
+# Description du paquet Python « veille-ia » (code dans src/veille/).
+#
+# Les versions des bibliothèques sont les mêmes que dans requirements.txt, qui garde en plus
+# leurs empreintes SHA-256 : c'est lui qu'on installe en premier (test_dependances_alignees
+# dans tests.py vérifie que les deux fichiers disent la même chose).
+#
+#   py -m pip install -r requirements.txt   (bibliothèques, empreintes vérifiées)
+#   py -m pip install --no-deps -e .        (le paquet, en mode éditable)
+#   py -m veille --aide                     (liste des commandes)
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "veille-ia"
+version = "1.0.0"
+description = "Veille technologique automatisée sur l'IA : collecte RSS, tri par IA, site, flux RSS et alertes Discord"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Mohamed Ali AKIR" }]
+dependencies = [
+    "feedparser==6.0.14",
+    "pyyaml==6.0.4",
+]
+
+[project.urls]
+Site = "https://mohamed-ali-akir.github.io/veille-ia/"
+Source = "https://github.com/mohamed-ali-akir/veille-ia"
+
+[tool.setuptools.packages.find]
+where = ["src"]

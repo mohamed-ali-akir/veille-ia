@@ -16,8 +16,10 @@ import re
 import sqlite3
 from pathlib import Path
 
+from .commun import RACINE
+
 # Fichier de la base de données (créé automatiquement)
-FICHIER_BDD = Path(__file__).parent / "data" / "veille.db"
+FICHIER_BDD = RACINE / "data" / "veille.db"
 
 # Seuls types acceptés quand la migration ajoute une colonne (voir ajouter_colonne_si_absente)
 TYPES_AUTORISES = ("TEXT", "INTEGER NOT NULL DEFAULT 0", "INTEGER NOT NULL DEFAULT 1")

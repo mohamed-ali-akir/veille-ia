@@ -136,7 +136,7 @@ jobs:
                A04 Défaillances cryptographiques ; A05 Injection ; A06 Conception non sécurisée ;
                A07 Authentification ; A08 Intégrité des logiciels ou des données ; A09 Journalisation
                et alerte ; A10 Mauvaise gestion des conditions exceptionnelles.
-               Ce dépôt envoie des textes venus d'Internet (flux RSS) à un LLM (Gemini ou Mistral, voir ia.py)
+               Ce dépôt envoie des textes venus d'Internet (flux RSS) à un LLM (Gemini ou Mistral, voir src/veille/ia.py)
                et publie sa réponse sur un site, un flux RSS et Discord : applique aussi l'OWASP Top 10 pour
                les applications LLM 2025 (LLM01 injection de prompt, LLM02 divulgation d'informations
                sensibles, LLM05 traitement de sortie non sécurisé, LLM06 autonomie excessive,
