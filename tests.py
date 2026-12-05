@@ -1326,9 +1326,11 @@ class TestArticlePiege(unittest.TestCase):
         lu = feedparser.parse(self.flux_rss)
         self.assertFalse(lu.bozo)
         entree = lu.entries[0]
+        self.assertEqual(entree.summary_detail.type, "text/html")
         for balise in ("<a", "<img", "<script", "<b>"):
             self.assertNotIn(balise, entree.summary)
-            self.assertNotIn(balise, entree.title)
+        # Le titre, lui, est lu comme du texte brut : "<img ...>" s'y affiche tel quel
+        self.assertEqual(entree.title_detail.type, "text/plain")
         self.assertIn("pirate.test", entree.summary)  # le texte reste lisible, en clair
 
     def test_carte_discord_neutralisee_et_bornee(self):
