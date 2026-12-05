@@ -200,6 +200,7 @@ Tout ce qui vient d'Internet (flux RSS, réponses de l'IA, messages Discord) est
 - **SQL** : requêtes paramétrées (`?`) partout ; les noms de colonnes ajoutés par la migration sont vérifiés.
 - **Réseau** : chaque requête a un délai maximum, chaque réponse une taille maximum (5 Mo).
 - **GitHub Actions** : chaque job n'a que les permissions dont il a besoin, les actions sont épinglées par commit (SHA) et les bibliothèques Python par empreinte SHA-256.
+- **Audit OWASP Top 10 (2025) assisté par IA** : [docs/OWASP.md](docs/OWASP.md), revue IA sur chaque PR (`audit-ia.yml`).
 
 ### Secrets (jamais dans le code)
 
