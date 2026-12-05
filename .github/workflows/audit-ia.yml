@@ -88,6 +88,8 @@ jobs:
           # n'importe quelle profondeur : on les retire du dossier de travail (ils restent dans le diff).
           find . \( -name CLAUDE.md -o -name AGENTS.md -o -name .mcp.json \) -not -path './.git/*' -delete
           find . -type d -name .claude -not -path './.git/*' -prune -exec rm -rf {} +
+          # Les liens symboliques apportés par la PR pourraient pointer hors du dépôt (ex. vers /proc ou ~) : retirés aussi
+          find . -type l -not -path "./.git/*" -delete
           rm -rf .audit-ia
           mkdir .audit-ia
           git diff "$BASE...$TETE" > .audit-ia/pr.diff
@@ -158,7 +160,7 @@ jobs:
             --max-turns 30
             --allowedTools "Read,Grep,Glob"
             --disallowedTools "Bash,Edit,MultiEdit,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent,mcp__github_inline_comment__create_inline_comment,mcp__github_comment__update_claude_comment,mcp__github_ci__download_job_log,mcp__github_ci__get_workflow_run_details" "Read(//proc/**)" "Read(//sys/**)"
-            --json-schema '{"type":"object","additionalProperties":false,"required":["summary_markdown","critiques","elevees","moyennes","faibles"],"properties":{"summary_markdown":{"type":"string","maxLength":20000},"critiques":{"type":"integer","minimum":0},"elevees":{"type":"integer","minimum":0},"moyennes":{"type":"integer","minimum":0},"faibles":{"type":"integer","minimum":0}}}'
+            --json-schema '{"type":"object","additionalProperties":false,"required":["summary_markdown","critiques","elevees","moyennes","faibles"],"properties":{"summary_markdown":{"type":"string","minLength":1,"maxLength":20000},"critiques":{"type":"integer","minimum":0},"elevees":{"type":"integer","minimum":0},"moyennes":{"type":"integer","minimum":0},"faibles":{"type":"integer","minimum":0}}}'
 
   commentaire:
     needs: audit
@@ -181,7 +183,7 @@ jobs:
           if [ -z "${RESULTAT:-}" ] || ! jq -e '
               type == "object"
               and (keys == ["critiques","elevees","faibles","moyennes","summary_markdown"])
-              and (.summary_markdown | type == "string")
+              and (.summary_markdown | type == "string" and length > 0)
               and ([.critiques, .elevees, .moyennes, .faibles]
                    | all(type == "number" and . >= 0 and . == floor))
             ' >/dev/null <<<"$RESULTAT"; then

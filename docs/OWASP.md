@@ -241,7 +241,7 @@ construit pour qu'une injection réussie ne lui donne rien d'utile.
 - Lire des fichiers avec `Read`, `Grep` et `Glob` : le dépôt à la tête de la PR, `docs/OWASP.md`, et le diff et
   l'historique préparés avant lui par une étape shell sans IA (`.audit-ia/pr.diff`, `pr.stat`, `pr.log`, faits avec
   `git diff base...tête` et `git log --oneline base..tête`).
-- Rendre un JSON au schéma strict (`additionalProperties: false`) : `summary_markdown` et le nombre de constats par
+- Rendre un JSON au schéma strict (`additionalProperties: false`, `summary_markdown` non vide) : `summary_markdown` et le nombre de constats par
   gravité. 30 tours au plus, 20 minutes au plus.
 
 **Ce que l'agent ne peut pas faire**
@@ -257,6 +257,9 @@ construit pour qu'une injection réussie ne lui donne rien d'utile.
 - Être piloté par la PR : avant l'agent, l'étape de préparation supprime à toute profondeur les `CLAUDE.md`,
   `AGENTS.md`, `.mcp.json` et dossiers `.claude` apportés par la PR (ils restent visibles dans le diff). Aucun texte
   libre de la PR (titre, description, nom de branche) n'est inséré dans la consigne ni dans un bloc `run:`.
+- Suivre un lien symbolique vers l'extérieur du dépôt : la même étape supprime les liens symboliques apportés par la PR
+  (`find . -type l -not -path "./.git/*" -delete`) ; le bloc `run:` a été vérifié avec `bash -n` et le YAML avec
+  `yaml.safe_load`.
 
 **Publication, dans un job séparé sans IA** (`pull-requests: write`, aucune action tierce)
 - Fail-closed : sortie vide, JSON invalide ou hors schéma, ou texte contenant `sk-ant-`, `ghp_`, `ghs_` ou
@@ -287,3 +290,4 @@ humaine, elle ne les remplace pas.
 |---|---|---|
 | 5 décembre 2026 | `191d9a4` | Premier audit. E1 corrigé (HTML échappé dans le flux RSS). Ajout des tests d'attaque « article piégé » (Python et Node) et de la revue IA des PR. |
 | 5 décembre 2026 | `191d9a4` | E1 affiné : `quote=False` (apostrophes et guillemets lisibles). Revue IA durcie : agent limité à `Read`, `Grep`, `Glob` sur un diff préparé, `dontAsk`, `/proc` et `/sys` interdits, configuration d'agent de la PR retirée, sortie vérifiée (schéma strict, motifs de jetons) avant publication. |
+| 5 décembre 2026 | `191d9a4` | Revue IA : liens symboliques de la PR supprimés avant l'agent ; `summary_markdown` d'au moins 1 caractère dans le schéma de sortie. |
