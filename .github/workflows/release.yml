@@ -8,8 +8,9 @@
 #    - pièces jointes : l'export des articles en JSON et en CSV,
 #      fait depuis la branche data (docs/articles.json).
 #
-#  Le bouton "Run workflow" relance la publication d'un tag déjà
-#  poussé (texte et fichiers remplacés, pour un export à jour).
+#  La release ne part que sur un tag v* : pas de lancement manuel.
+#  Relancer le job d'une exécution existante (« Re-run jobs »)
+#  remplace le texte et les fichiers de la release.
 #  Aucun secret : le jeton du job suffit pour créer la release.
 # =============================================================
 
@@ -18,12 +19,6 @@ name: Release
 on:
   push:
     tags: ["v*"]
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Tag déjà poussé à publier (ex. v1.0.0)"
-        required: true
-        type: string
 
 # Aucun droit par défaut : le job déclare les siens
 permissions: {}
@@ -35,6 +30,7 @@ concurrency:
 
 jobs:
   release:
+    if: github.ref_type == 'tag'  # ceinture et bretelles : jamais depuis une branche
     runs-on: ubuntu-latest
     timeout-minutes: 10  # moins d'une minute d'habitude
     permissions:
@@ -48,7 +44,7 @@ jobs:
       - name: Vérifier le nom du tag
         id: tag
         env:
-          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
