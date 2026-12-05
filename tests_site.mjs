@@ -66,3 +66,15 @@ test("un accent écrit en deux caractères (NFD) reste avec sa lettre", () => {
     assert.deepEqual(surligner(texte, ["cafe"]),
         [["mark", "Café"], ["#texte", " IA"]]);
 });
+
+test("le compteur affiche les sources actives du fichier, pas celles vues dans les articles", () => {
+    const app = chargerApp();
+    // 3 noms dans les articles (dont une ancienne source Reddit), mais 2 sources actives
+    const articles = [{ source: "A" }, { source: "B" }, { source: "Reddit r/LocalLLaMA" }];
+    assert.equal(app.compterSources({ nombre_sources: 2, articles }), 2);
+});
+
+test("sans nombre_sources (ancien fichier), le compteur retombe sur les sources des articles", () => {
+    const app = chargerApp();
+    assert.equal(app.compterSources({ articles: [{ source: "A" }, { source: "A" }, { source: "B" }] }), 2);
+});

@@ -432,6 +432,37 @@ class TestExport(unittest.TestCase):
                          {"collectes": 4, "gardes_mots_cles": 3, "analyses_ia": 2, "affiches": 1})
         connexion.close()
 
+    def test_nombre_de_sources_actives_vient_de_la_configuration(self):
+        # Le site affichait « 16 sources » : il comptait les noms présents dans les articles,
+        # donc aussi les sources Reddit retirées de sources.yml mais restées dans la base.
+        sources = collecte.charger_sources()
+        self.assertEqual(generer_site.nombre_sources_actives(sources), len(sources))
+        # Un nom en double dans sources.yml ne compte qu'une fois
+        doublon = sources + [dict(sources[0])]
+        self.assertEqual(generer_site.nombre_sources_actives(doublon), len(sources))
+
+    def test_repartition_par_source_et_par_categorie(self):
+        sources = [{"nom": "A", "categorie": "Actualité FR"}, {"nom": "B", "categorie": "Blogs"},
+                   {"nom": "C", "categorie": "Blogs"}]
+        articles = [{"source": "A", "categorie": "Actualité FR"}, {"source": "A", "categorie": "Actualité FR"},
+                    {"source": "B", "categorie": "Blogs"},
+                    {"source": "Reddit ancien", "categorie": "Communauté"}]
+        repartition = generer_site.calculer_repartition(articles, sources)
+        # Les plus fournies d'abord ; une source active sans article apparaît avec 0 ;
+        # une ancienne source encore dans la base reste comptée
+        self.assertEqual(repartition["par_source"], [
+            {"nom": "A", "categorie": "Actualité FR", "nombre": 2},
+            {"nom": "B", "categorie": "Blogs", "nombre": 1},
+            {"nom": "Reddit ancien", "categorie": "Communauté", "nombre": 1},
+            {"nom": "C", "categorie": "Blogs", "nombre": 0},
+        ])
+        self.assertEqual(repartition["par_categorie"], [
+            {"nom": "Actualité FR", "nombre": 2},
+            {"nom": "Blogs", "nombre": 1},
+            {"nom": "Communauté", "nombre": 1},
+        ])
+
+
 
 class TestBase(unittest.TestCase):
     """La base SQLite : migration des anciennes bases et noms de colonnes sûrs."""

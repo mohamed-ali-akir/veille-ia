@@ -25,6 +25,7 @@ from email.utils import format_datetime  # format de date imposé par le RSS
 from pathlib import Path
 
 from base import ouvrir_base
+from collecte import charger_sources
 from commun import URL_SITE, etoiles
 
 
@@ -92,6 +93,41 @@ def lire_statistiques(connexion):
         "analyses_ia": compter("SELECT COUNT(*) FROM articles WHERE resume IS NOT NULL"),
         "affiches": compter("SELECT COUNT(*) FROM articles WHERE note >= 1"),
     }
+
+
+def nombre_sources_actives(sources):
+    """
+    Nombre de sources actives : celles de sources.yml (liste renvoyée par charger_sources).
+    On ne compte pas les noms vus dans les articles : la base garde les articles
+    d'anciennes sources retirées du fichier (Reddit), qui gonflaient le total.
+    """
+    return len({source["nom"] for source in sources})
+
+
+def calculer_repartition(articles, sources):
+    """
+    Compte les articles affichés par source et par catégorie (page Statistiques).
+    Les plus fournis d'abord. Une source active sans article apparaît avec 0 ;
+    une ancienne source dont les articles sont encore en base reste comptée.
+    """
+    par_source = {}
+    for source in sources:
+        par_source[source["nom"]] = {"nom": source["nom"], "categorie": source["categorie"], "nombre": 0}
+    for article in articles:
+        ligne = par_source.setdefault(
+            article["source"],
+            {"nom": article["source"], "categorie": article["categorie"], "nombre": 0})
+        ligne["nombre"] += 1
+
+    par_categorie = {}
+    for ligne in par_source.values():
+        categorie = par_categorie.setdefault(ligne["categorie"], {"nom": ligne["categorie"], "nombre": 0})
+        categorie["nombre"] += ligne["nombre"]
+
+    def classer(lignes):
+        return sorted(lignes, key=lambda ligne: (-ligne["nombre"], ligne["nom"]))
+
+    return {"par_source": classer(par_source.values()), "par_categorie": classer(par_categorie.values())}
 
 
 def lire_essentiel(connexion):
@@ -168,10 +204,13 @@ def main():
     statistiques = lire_statistiques(connexion)
     essentiel = lire_essentiel(connexion)
     connexion.close()
+    sources = charger_sources()
 
     donnees = {
         "genere_le": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "statistiques": statistiques,
+        "nombre_sources": nombre_sources_actives(sources),
+        "repartition": calculer_repartition(articles, sources),
         "essentiel": essentiel,
         "articles": articles,
     }
