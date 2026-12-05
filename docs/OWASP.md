@@ -73,7 +73,7 @@
 - **Gravité** : faible (site sans action sensible à détourner ; jeton en lecture seule).
 - **Pistes** : F1, rien de simple sur Pages (un CDN devant le site pourrait ajouter l'en-tête). F2, ajouter
   `persist-credentials: false` à `tests.yml` (pas fait ici : cet audit ne modifie pas les workflows existants).
-- **Contrôle automatique** : `TestSecuriteSite` (`tests.py:1397`) vérifie la CSP et l'absence de script en ligne.
+- **Contrôle automatique** : `TestSecuriteSite` (`tests.py:1410`) vérifie la CSP et l'absence de script en ligne.
 
 ### A03 Défaillances de la chaîne d'approvisionnement logicielle
 
@@ -111,11 +111,14 @@
   était écrit tel quel (ElementTree n'échappe que pour le XML) : un article piégé qui fait écrire
   `<a href="https://pirate…">` ou `<img src="https://pirate…/pixel.gif">` à l'IA publiait un vrai lien d'hameçonnage ou
   un pixel espion chez chaque abonné du flux. Prouvé avec `feedparser` : le lien et l'image passaient.
-  **Correction** : `html.escape` avant d'écrire la description (`generer_site.py:206`) ; le lecteur affiche le texte
-  `<a href=…>`, sans lien. Test d'abord en échec, puis vert : `test_flux_rss_ne_publie_aucune_balise`.
+  **Correction** : `html.escape(…, quote=False)` avant d'écrire la description (`generer_site.py:208`) ; le lecteur
+  affiche le texte `<a href=…>`, sans lien. Test d'abord en échec, puis vert : `test_flux_rss_ne_publie_aucune_balise`.
+  `quote=False` car `<description>` est un contenu d'élément et non un attribut : seuls `<`, `>` et `&` y sont
+  dangereux, et échapper `'` et `"` laissait `&#x27;` et `&quot;` dans les lecteurs en texte brut
+  (test `test_apostrophes_et_guillemets_lisibles_dans_la_description`, `tests.py:1039`).
 - **Constat F5 (faible)** : le titre du flux RSS garde `<` et `>`. Les lecteurs actuels (dont feedparser) le lisent
   comme du texte brut, d'où la gravité faible. Piste : remplacer `<` et `>` par `‹` et `›` dans les titres du flux.
-- **Contrôle automatique** : `TestArticlePiege` (`tests.py:1258`), `TestDiscordSecurite`, `TestLiens`, `TestBase`,
+- **Contrôle automatique** : `TestArticlePiege` (`tests.py:1271`), `TestDiscordSecurite`, `TestLiens`, `TestBase`,
   `TestSyntheseMensuelle`, et dans `tests_site.mjs` : « un article piégé… s'affiche comme du texte » et « le JavaScript
   du site n'insère jamais de HTML ».
 
@@ -187,7 +190,7 @@ publie la réponse sur le site, dans le flux RSS et sur Discord.
   texte d'article (`tri.py:146`, l'article est préparé à part par `tri.py:166`) ; format de réponse imposé (`ia.py:92`) puis vérifié.
 - **Ce qui manque** : M1 (voir A06), l'IA peut quand même être convaincue de changer sa note.
 - **Gravité** : moyenne.
-- **Contrôle automatique** : `TestInjectionDeConsignes` (`tests.py:1200`), `TestArticlePiege` (titre piégé qui tente
+- **Contrôle automatique** : `TestInjectionDeConsignes` (`tests.py:1213`), `TestArticlePiege` (titre piégé qui tente
   de fermer les balises : une seule balise de début et de fin arrive à l'IA).
 
 ### LLM02 Divulgation d'informations sensibles
@@ -213,9 +216,8 @@ publie la réponse sur le site, dans le flux RSS et sur Discord.
 ### LLM06 Autonomie excessive
 
 - **Ce qui protège** : l'IA de la veille n'a aucun outil ni aucun droit : elle renvoie un JSON que le code vérifie.
-  Son seul pouvoir est la note (voir M1). L'IA de revue des PR (`audit-ia.yml`) est en lecture seule : outils limités à
-  `Read`, `Grep`, `Glob` et à des `git diff`/`git log` exacts, mode de permission `default` (tout le reste refusé), pas
-  d'écriture, pas de poussée, pas de web, 30 tours au plus ; c'est un job séparé, sans IA, qui publie le commentaire.
+  Son seul pouvoir est la note (voir M1). L'IA de revue des PR (`audit-ia.yml`) ne fait que lire : voir
+  « Revue IA des pull requests » ci-dessous.
 - **Gravité** : aucune.
 
 ### LLM10 Consommation non bornée
@@ -229,6 +231,45 @@ publie la réponse sur le site, dans le flux RSS et sur Discord.
 - **Piste F7** : ajouter `maxOutputTokens` (Gemini) et `max_tokens` (Mistral), environ 1024, avec un test sur le corps
   de la requête.
 - **Contrôle automatique** : `TestEssaisIA`, `TestReseau`, `test_nombre_de_nouveaux_articles_borne_par_flux`.
+
+## Revue IA des pull requests (`.github/workflows/audit-ia.yml`)
+
+L'agent de revue lit le contenu d'une PR, donc un texte non fiable qui peut contenir une injection de prompt. Il est
+construit pour qu'une injection réussie ne lui donne rien d'utile.
+
+**Ce que l'agent peut faire**
+- Lire des fichiers avec `Read`, `Grep` et `Glob` : le dépôt à la tête de la PR, `docs/OWASP.md`, et le diff et
+  l'historique préparés avant lui par une étape shell sans IA (`.audit-ia/pr.diff`, `pr.stat`, `pr.log`, faits avec
+  `git diff base...tête` et `git log --oneline base..tête`).
+- Rendre un JSON au schéma strict (`additionalProperties: false`) : `summary_markdown` et le nombre de constats par
+  gravité. 30 tours au plus, 20 minutes au plus.
+
+**Ce que l'agent ne peut pas faire**
+- Lancer une commande : aucun `Bash` (ni `git`, ni `gh`), et `--permission-mode dontAsk` refuse tout outil qui n'est
+  pas explicitement autorisé (pas de question à un humain absent, pas d'accord implicite).
+- Écrire, pousser, aller sur le web, lancer un sous-agent, commenter lui-même la PR : outils d'écriture, `WebFetch`,
+  `WebSearch`, `Task` et les outils GitHub de l'action sont interdits. Son job n'a que `contents: read` et
+  `pull-requests: read`.
+- Lire `/proc` et `/sys` (`Read(//proc/**)`, `Read(//sys/**)`, `//` désignant un chemin absolu dans les règles de
+  Claude Code). Le jeton OAuth (`CLAUDE_CODE_OAUTH_TOKEN`) et le jeton GitHub restent dans l'environnement du
+  processus de l'agent : sans cette interdiction, `/proc/self/environ` les donnerait à un simple `Read`.
+  `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` retire en plus les secrets de l'environnement de tout processus enfant.
+- Être piloté par la PR : avant l'agent, l'étape de préparation supprime à toute profondeur les `CLAUDE.md`,
+  `AGENTS.md`, `.mcp.json` et dossiers `.claude` apportés par la PR (ils restent visibles dans le diff). Aucun texte
+  libre de la PR (titre, description, nom de branche) n'est inséré dans la consigne ni dans un bloc `run:`.
+
+**Publication, dans un job séparé sans IA** (`pull-requests: write`, aucune action tierce)
+- Fail-closed : sortie vide, JSON invalide ou hors schéma, ou texte contenant `sk-ant-`, `ghp_`, `ghs_` ou
+  `github_pat_` : le job échoue et rien n'est publié.
+- Le commentaire est construit par `jq` à partir de l'environnement (le texte de l'IA ne passe jamais par le shell),
+  borné, sans mention `@`, puis publié ou mis à jour (un seul commentaire, repéré par `<!-- audit-ia -->`) avec
+  `gh api`.
+- Un constat critique fait échouer le job.
+- Le workflow ne tourne ni sur les brouillons, ni sur les PR de forks (`pull_request`, jamais `pull_request_target`) ;
+  sans le secret, il est sauté avec un message.
+
+**Limite** : l'agent peut toujours être trompé et sous-estimer un constat. La revue IA complète les tests et la revue
+humaine, elle ne les remplace pas.
 
 ## Contrôles automatiques en place
 
@@ -245,3 +286,4 @@ publie la réponse sur le site, dans le flux RSS et sur Discord.
 | Date | Commit audité | Changements |
 |---|---|---|
 | 5 décembre 2026 | `191d9a4` | Premier audit. E1 corrigé (HTML échappé dans le flux RSS). Ajout des tests d'attaque « article piégé » (Python et Node) et de la revue IA des PR. |
+| 5 décembre 2026 | `191d9a4` | E1 affiné : `quote=False` (apostrophes et guillemets lisibles). Revue IA durcie : agent limité à `Read`, `Grep`, `Glob` sur un diff préparé, `dontAsk`, `/proc` et `/sys` interdits, configuration d'agent de la PR retirée, sortie vérifiée (schéma strict, motifs de jetons) avant publication. |
