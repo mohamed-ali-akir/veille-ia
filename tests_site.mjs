@@ -78,3 +78,54 @@ test("sans nombre_sources (ancien fichier), le compteur retombe sur les sources 
     const app = chargerApp();
     assert.equal(app.compterSources({ articles: [{ source: "A" }, { source: "A" }, { source: "B" }] }), 2);
 });
+
+/** Exécute docs/statistiques.js avec un faux articles.json et renvoie les tableaux remplis. */
+async function chargerStatistiques(donnees) {
+    const elements = {};
+    const contexte = {
+        document: {
+            getElementById: id => (elements[id] ??= fauxElement()),
+            createElement: balise => fauxElement(balise),
+        },
+        fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve(donnees) }),
+        Math, Object, Date,
+    };
+    vm.createContext(contexte);
+    vm.runInContext(readFileSync(new URL("./docs/statistiques.js", import.meta.url), "utf8"), contexte);
+    await new Promise(resolve => setTimeout(resolve, 20));  // laisse finir les promesses de fetch
+    return elements;
+}
+
+const textesDeLigne = ligne => ligne.enfants.map(cellule => cellule.textContent);
+
+test("la page statistiques affiche une ligne par source et par catégorie", async () => {
+    const elements = await chargerStatistiques({
+        genere_le: "2026-12-01T10:00:00+00:00", nombre_sources: 2, articles: [{}, {}, {}],
+        repartition: {
+            par_source: [{ nom: "A", categorie: "Blogs", nombre: 3 }, { nom: "B", categorie: "Blogs", nombre: 0 }],
+            par_categorie: [{ nom: "Blogs", nombre: 3 }],
+        },
+    });
+    assert.equal(elements["stat-total"].textContent, 3);
+    assert.equal(elements["stat-sources"].textContent, 2);
+    const sources = elements["tableau-sources"].enfants;
+    assert.equal(sources.length, 2);
+    assert.deepEqual([textesDeLigne(sources[0])[0], textesDeLigne(sources[0])[1], textesDeLigne(sources[0])[3]], ["A", "Blogs", "3"]);
+    assert.equal(sources[0].enfants[2].enfants[0].value, 3);   // barre pleine
+    assert.equal(sources[1].enfants[2].enfants[0].value, 0);
+    assert.equal(elements["tableau-categories"].enfants.length, 1);
+});
+
+test("un nom de source piégé reste du texte (jamais du HTML)", async () => {
+    const piege = '<img src=x onerror="alert(1)">';
+    const elements = await chargerStatistiques({
+        genere_le: "2026-12-01T10:00:00+00:00", nombre_sources: 1, articles: [{}],
+        repartition: { par_source: [{ nom: piege, categorie: "X", nombre: 1 }], par_categorie: [{ nom: "X", nombre: 1 }] },
+    });
+    assert.equal(elements["tableau-sources"].enfants[0].enfants[0].textContent, piege);
+});
+
+test("un articles.json sans répartition affiche un message au lieu d'un tableau vide", async () => {
+    const elements = await chargerStatistiques({ genere_le: "2026-12-01T10:00:00+00:00", articles: [] });
+    assert.match(elements["tableau-sources"].enfants[0].enfants[0].textContent, /Impossible de charger/);
+});
