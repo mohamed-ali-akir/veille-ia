@@ -23,7 +23,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Mohamed Ali AKIR" }]
 dependencies = [
     "feedparser==6.0.14",
-    "pyyaml==6.0.4",
+    "pyyaml==6.0.5",
 ]
 
 [project.urls]
